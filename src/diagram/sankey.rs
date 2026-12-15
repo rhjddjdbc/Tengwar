@@ -7,11 +7,12 @@ pub(crate) fn render_sankey(lines: &[&str]) -> String {
     for raw in lines {
         let line = raw.trim();
         if line.is_empty() || line.starts_with("sankey") { continue; }
-        let parts: Vec<&str> = line.split(',').map(|s| s.trim()).collect();
+        let parts = csv_fields(line);
         if parts.len() >= 3 {
-            if let Ok(v) = parts[2].parse::<f64>() {
-                flows.push((parts[0].trim_matches('"').into(),
-                            parts[1].trim_matches('"').into(), v));
+            if let Ok(v) = parts[2].trim().parse::<f64>() {
+                if v > 0.0 && v.is_finite() {
+                    flows.push((parts[0].trim().to_string(), parts[1].trim().to_string(), v));
+                }
             }
         }
     }
@@ -194,12 +195,17 @@ pub(crate) fn render_sankey(lines: &[&str]) -> String {
         let src_used = source_offsets.get(from).copied().unwrap_or(0.0);
         let sink_used = sink_offsets.get(to).copied().unwrap_or(0.0);
 
-        let src_band_h = if src_total > 0.0 { sh * (value / src_total) } else { 1.0 };
-        let sink_band_h = if sink_total > 0.0 { th * (value / sink_total) } else { 1.0 };
+        // A link has the same thickness at both ends (value × scale),
+        // limited by the node it attaches to.
+        let band = value * scale;
+        let src_band_h = if src_total > 0.0 { band.min(sh * (value / src_total)).max(1.0) } else { 1.0 };
+        let sink_band_h = if sink_total > 0.0 { band.min(th * (value / sink_total)).max(1.0) } else { 1.0 };
 
+        // Links that skip columns end at the target's own column.
         let di = depth.get(from).copied().unwrap_or(0);
+        let dt = depth.get(to).copied().unwrap_or(di + 1);
         let x1 = pad_left + di as f64 * (col_gap + node_w) + node_w;
-        let x2 = pad_left + (di + 1) as f64 * (col_gap + node_w);
+        let x2 = pad_left + dt as f64 * (col_gap + node_w);
 
         let y1_top = sy + src_used;
         let y1_bot = y1_top + src_band_h;
@@ -230,10 +236,15 @@ pub(crate) fn render_sankey(lines: &[&str]) -> String {
 
         let band_h = y1_bot - y1_top;
         if band_h > 14.0 {
-            let lx = (x1 + x2) / 2.0;
-            let ly = (y1_top + y1_bot + y2_top + y2_bot) / 4.0;
+            // Long links: label near the source so it does not land on
+            // a node of an intermediate column.
+            let lx = x1 + ((x2 - x1) / 2.0).min(70.0);
+            let t = if (x2 - x1).abs() > 1e-6 { ((lx - x1) / (x2 - x1)).clamp(0.0, 1.0) } else { 0.5 };
+            let ease = t * t * (3.0 - 2.0 * t);
+            let (ys, yt) = ((y1_top + y1_bot) / 2.0, (y2_top + y2_bot) / 2.0);
+            let ly = ys + (yt - ys) * ease;
             svg.push_str(&format!(
-                r##"<text x="{lx}" y="{}" text-anchor="middle" font-size="10" class="d-mono" fill="var(--d-fg)" opacity="0.8">{v}</text>"##,
+                r##"<text x="{lx}" y="{}" text-anchor="middle" font-size="10" class="d-mono d-t" opacity="0.8">{v}</text>"##,
                 ly + 3.0, v = format_value(*value)
             ));
         }
@@ -278,15 +289,17 @@ pub(crate) fn render_sankey(lines: &[&str]) -> String {
                 )
             };
 
+            // A halo in the background colour keeps labels of the middle
+            // columns readable where links pass behind them.
             svg.push_str(&format!(
-                r##"<text {lx_attr} y="{ly}" font-size="12" font-weight="600" class="d-t" fill="var(--d-fg)">{label}</text>"##,
+                r##"<text {lx_attr} y="{ly}" font-size="12" font-weight="600" class="d-t" style="paint-order:stroke;stroke:var(--d-bg, #ffffff);stroke-width:3px;stroke-linejoin:round">{label}</text>"##,
                 label = esc(n)
             ));
 
             if di == 0 || di == max_depth {
                 let val = node_value.get(n).copied().unwrap_or(0.0);
                 svg.push_str(&format!(
-                    r##"<text x="{val_x}" y="{val_y}" text-anchor="{val_anchor}" font-size="10" class="d-mono" fill="var(--d-muted)">{v}</text>"##,
+                    r##"<text x="{val_x}" y="{val_y}" text-anchor="{val_anchor}" font-size="10" class="d-mono d-tm">{v}</text>"##,
                     v = format_value(val)
                 ));
             }
@@ -297,10 +310,50 @@ pub(crate) fn render_sankey(lines: &[&str]) -> String {
     svg
 }
 
+/// One CSV record: commas inside double quotes do not split, `""` is
+/// an escaped quote.
+fn csv_fields(line: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut cur = String::new();
+    let mut in_q = false;
+    let mut chars = line.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '"' if in_q && chars.peek() == Some(&'"') => {
+                cur.push('"');
+                chars.next();
+            }
+            '"' => in_q = !in_q,
+            ',' if !in_q => out.push(std::mem::take(&mut cur)),
+            _ => cur.push(c),
+        }
+    }
+    out.push(cur);
+    out
+}
+
 fn format_value(v: f64) -> String {
     if (v.fract()).abs() < 0.001 {
         format!("{}", v as i64)
     } else {
         format!("{:.1}", v)
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn quoted_csv() {
+        assert_eq!(csv_fields(r#""X, Y",C,2"#), vec!["X, Y", "C", "2"]);
+        assert_eq!(csv_fields(r#""say ""hi""",B,1"#), vec!["say \"hi\"", "B", "1"]);
+    }
+
+    #[test]
+    fn skip_column_link_reaches_target_column() {
+        let svg = render_sankey(&["A,B,10", "B,C,5", "A,C,3"]);
+        // C sits in column 2; the A→C ribbon must end at C's x.
+        let col2 = 120.0 + 2.0 * (140.0 + 18.0);
+        assert!(svg.contains(&format!(" {} ", col2)) || svg.contains(&format!("{},", col2)), "{svg}");
     }
 }

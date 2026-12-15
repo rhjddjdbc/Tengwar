@@ -44,14 +44,11 @@ function showContextMenu(x, y, target) {
     addItem('Refresh', () => currentRepoPath && loadFolder(currentRepoPath));
   }
 
+  contextMenu.style.maxHeight = '';
   contextMenu.style.left = x + 'px';
   contextMenu.style.top = y + 'px';
   contextMenu.classList.add('show');
-  requestAnimationFrame(() => {
-    const r = contextMenu.getBoundingClientRect();
-    if (r.right > window.innerWidth) contextMenu.style.left = (window.innerWidth - r.width - 8) + 'px';
-    if (r.bottom > window.innerHeight) contextMenu.style.top = (window.innerHeight - r.height - 8) + 'px';
-  });
+  keepInWindow(contextMenu);
 }
 function hideContextMenu() { if (contextMenu) contextMenu.classList.remove('show'); }
 document.addEventListener('click', hideContextMenu);

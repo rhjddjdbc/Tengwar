@@ -95,6 +95,9 @@ function highlightMarkdown(text) {
 
 function updateHighlight() {
   const text = editorTA.value;
+  // Measure before touching the highlight layer, so the browser lays out the
+  // textarea once here and the new highlight content once before painting.
+  syncHighlightBox();
   if (text === _lastHighlightedText) {
     syncEditorScroll();
     return;
@@ -108,8 +111,69 @@ function syncEditorScroll() {
   if (_scrollRaf) return;
   _scrollRaf = requestAnimationFrame(() => {
     _scrollRaf = null;
+    syncHighlightBox();
     editorHighlightCode.style.transform = `translate(0, ${-editorTA.scrollTop}px)`;
   });
+}
+
+/* ── Keep the highlight layer's text box identical to the textarea's ──
+   The textarea is the real input; the coloured <pre> under it only shows
+   the text. Both must wrap every line at the same point, or the caret is
+   drawn beside the visible characters and typing lands somewhere else.
+   A classic (non-overlay) vertical scrollbar — Windows, many GTK themes —
+   makes the textarea's text box narrower than the <pre>'s, so the <pre>
+   is shrunk by exactly the scrollbar's width. Overlay scrollbars measure 0. */
+let _hlRight = -1;
+function syncHighlightBox() {
+  const sb = Math.max(0, editorTA.offsetWidth - editorTA.clientWidth);
+  if (sb === _hlRight) return;
+  _hlRight = sb;
+  editorHighlight.style.right = sb + 'px';
+}
+if (typeof ResizeObserver !== 'undefined') {
+  new ResizeObserver(() => syncHighlightBox()).observe(editorTA);
+}
+
+/* Bold and italic tokens are drawn with font-weight/font-style. That keeps
+   every character in place only if the font's bold and italic faces are as
+   wide as the regular one — true for real monospace families, false for
+   synthetic bold in WebKit (+1 px per glyph) or when fontconfig picks a
+   different fallback font for bold. Measure it with the editor's actual
+   font and switch to width-neutral emphasis (stroke / upright) if needed. */
+function checkHighlightMetrics() {
+  try {
+    const cs = getComputedStyle(editorTA);
+    const probe = document.createElement('span');
+    probe.style.cssText = 'position:absolute;left:-99999px;top:0;visibility:hidden;white-space:pre;' +
+      'letter-spacing:0;word-spacing:0;';
+    probe.style.fontFamily = cs.fontFamily;
+    probe.style.fontSize = cs.fontSize;
+    probe.textContent = 'The quick brown fox: 0123456789 äöüÄÖÜß #*_`[]()<>!?=+-/\\|{}~'.repeat(2);
+    document.body.appendChild(probe);
+    const width = (weight, style) => {
+      probe.style.fontWeight = weight;
+      probe.style.fontStyle = style;
+      return probe.getBoundingClientRect().width;
+    };
+    const regular = width('400', 'normal');
+    const bold = width('700', 'normal');
+    const italic = width('400', 'italic');
+    const boldItalic = width('700', 'italic');
+    probe.remove();
+    if (!regular) return; // not laid out (hidden window) — try again later
+    const off = (w) => Math.abs(w - regular) > 0.25;
+    // When italic is drawn upright anyway, bold-italic becomes plain bold,
+    // so only the upright bold face decides about the bold fallback.
+    const safeStyle = off(italic);
+    const safeWeight = off(bold) || (!safeStyle && off(boldItalic));
+    editorHighlight.classList.toggle('tw-safe-weight', safeWeight);
+    editorHighlight.classList.toggle('tw-safe-style', safeStyle);
+  } catch (_) { /* keep the defaults */ }
+}
+checkHighlightMetrics();
+if (document.fonts) {
+  if (document.fonts.ready) document.fonts.ready.then(checkHighlightMetrics);
+  if (document.fonts.addEventListener) document.fonts.addEventListener('loadingdone', checkHighlightMetrics);
 }
 
 /* ═══════════════════════════════════════════════════════════════

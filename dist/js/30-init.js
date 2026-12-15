@@ -7,7 +7,7 @@ async function loadWelcome() {
   try {
     const res = await fetch('./welcome.md');
     if (!res.ok) throw new Error('HTTP ' + res.status);
-    return await res.text();
+    return normalizeEol(await res.text());
   } catch (e) {
     console.error('welcome.md fetch failed:', e);
     return '# Welcome\n\nCould not load `welcome.md`.\n\nMake sure the file is in the `dist/` folder next to `index.html`.';
@@ -36,28 +36,16 @@ applyCustomTheme();
 
   if (session.folder) {
     try {
+      // Opening the vault also reopens the tabs that were open there (enterVault in 08-tabs.js).
       await loadFolder(session.folder);
       try { await invoke('start_watching', { path: session.folder }); } catch (_) {}
-      for (const t of (session.openTabs || [])) {
-        const entry = allFiles.find(f => f.path === t.path);
-        if (entry) {
-          try {
-            const text = await entry.getText();
-            const id = createTab({ name: entry.name, path: entry.path, entry, content: text });
-            if (t.path === session.activePath) {
-              renderTabsBar();
-              await switchToTab(id);
-            }
-          } catch (_) {}
-        }
-      }
-      if (tabs.size > 0) { renderTabsBar(); restored = true; }
+      if (tabs.size > 0) restored = true;
     } catch (e) { console.warn('session restore failed', e); }
   }
 
   if (!restored) {
     const content = await loadWelcome();
-    const id = createTab({ name: 'Welcome.md', content });
+    const id = createTab({ name: 'Welcome.md', content, welcome: true });
     renderTabsBar();
     await switchToTab(id);
   }
@@ -79,5 +67,5 @@ applyCustomTheme();
 
   editorTA.focus();
   updateStatusbar();
-  checkRecoveryOnStart();
+  checkRecovery();
 })();

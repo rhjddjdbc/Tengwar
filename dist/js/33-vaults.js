@@ -92,19 +92,8 @@ function ensureVaultMenu() {
 }
 
 function positionVaultMenu(anchor, menu) {
-  const r = anchor.getBoundingClientRect();
-  menu.style.top = (r.bottom + 6) + 'px';
-  menu.style.left = r.left + 'px';
-  menu.style.right = 'auto';
-  menu.style.minWidth = Math.max(260, r.width) + 'px';
-  requestAnimationFrame(() => {
-    const mw = menu.offsetWidth;
-    const vw = window.innerWidth;
-    if (r.left + mw > vw - 8) {
-      menu.style.left = 'auto';
-      menu.style.right = '8px';
-    }
-  });
+  menu.style.minWidth = Math.min(Math.max(260, anchor.getBoundingClientRect().width), window.innerWidth - 16) + 'px';
+  placePopup(menu, anchor);             // below (or above) the button, inside the window
 }
 
 function closeVaultMenu() {
@@ -170,8 +159,8 @@ async function openVaultMenu(anchor) {
   });
   menu.appendChild(openItem);
 
-  positionVaultMenu(anchor, menu);
   menu.classList.add('show');
+  positionVaultMenu(anchor, menu);
 }
 
 /* ── Vault opening ───────────────────────────────────────────── */
@@ -206,7 +195,12 @@ document.addEventListener('click', (e) => {
     closeVaultMenu();
   }
 });
-document.addEventListener('scroll', closeVaultMenu, true);
+// Scrolling a long vault list inside the menu keeps it open.
+document.addEventListener('scroll', (e) => {
+  const menu = document.getElementById('vault-menu');
+  if (menu && menu.contains(e.target)) return;
+  closeVaultMenu();
+}, true);
 window.addEventListener('blur', closeVaultMenu);
 window.addEventListener('resize', closeVaultMenu);
 

@@ -13,20 +13,8 @@ function ensureCaretVisible(pos) {
       document.body.appendChild(_caretMirror);
     }
     const cs = getComputedStyle(editorTA);
-    const m = _caretMirror;
-    m.style.cssText = 'position:absolute;visibility:hidden;pointer-events:none;top:0;left:-99999px;overflow:hidden;border:0;box-sizing:border-box;';
-    for (const p of ['fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'letterSpacing', 'wordSpacing',
-                     'lineHeight', 'tabSize', 'textTransform', 'textIndent', 'whiteSpace', 'wordBreak',
-                     'overflowWrap', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft']) {
-      m.style[p] = cs[p];
-    }
-    m.style.width = editorTA.clientWidth + 'px';
-    m.textContent = editorTA.value.slice(0, Math.max(0, pos));
-    const mark = document.createElement('span');
-    mark.textContent = '\u200b';
-    m.appendChild(mark);
     const lh = parseFloat(cs.lineHeight) || (parseFloat(cs.fontSize) * 1.5) || 20;
-    const y = mark.offsetTop;
+    const y = caretOffsetInTextarea(editorTA, pos, _caretMirror).top;
     const top = editorTA.scrollTop;
     const view = editorTA.clientHeight;
     const margin = Math.min(lh * 2, view / 4);
@@ -80,6 +68,10 @@ function applySnapshot(snap, { scroll = true } = {}) {
     modeIndicator.classList.toggle('visual', snap.mode === 'visual');
   }
   updateStatusbar();
+  // Text and cursor are committed now. Listeners (the wikilink popup in
+  // 37-wikilink-autocomplete.js) can't rely on keyup/input here: in Vim
+  // mode the keystroke is handled by Rust and the snapshot arrives later.
+  window.dispatchEvent(new CustomEvent('vim:snapshot-applied', { detail: { mode: snap.mode } }));
 }
 
 function syncTextToBackend() {

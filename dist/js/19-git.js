@@ -32,18 +32,8 @@ async function gitInit() {
   try { await invoke('git_init', { path: currentRepoPath }); await updateBranchDisplay(); await refreshGitStatus(); showToast('Repository initialized'); }
   catch (e) { showToast(String(e), 'error'); }
 }
-async function gitCommitAll() {
-  if (!currentRepoPath) return;
-  const msg = document.getElementById('git-commit-msg').value.trim();
-  if (!msg) { showToast('Commit message required', 'error'); return; }
-  try {
-    await invoke('git_stage_all', { path: currentRepoPath });
-    const oid = await invoke('git_commit', { path: currentRepoPath, message: msg, name: 'Tengwar User', email: 'tengwar@local' });
-    showToast('Committed: ' + oid.slice(0, 7));
-    document.getElementById('git-commit-msg').value = '';
-    await refreshGitStatus();
-  } catch (e) { showToast(String(e), 'error'); }
-}
+// gitCommitAll lives in 44-git-gpg.js — it uses the signing commit command and
+// the vault identity instead of a hard-coded author.
 async function gitPush() {
   if (!currentRepoPath) return;
   const token = sessionStorage.getItem('git-token') || null;

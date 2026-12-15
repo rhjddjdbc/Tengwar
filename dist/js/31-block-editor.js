@@ -165,6 +165,13 @@ function joinBlocks(blocks) {
   return parts.join('');
 }
 
+/** joinBlocks() for the current document: keeps its final newline, so
+ *  editing a block doesn't strip it (a spurious change in git diffs). */
+function joinBlocksForEditor(blocks) {
+  const joined = joinBlocks(blocks);
+  return joined && editorTA.value.endsWith('\n') && !joined.endsWith('\n') ? joined + '\n' : joined;
+}
+
 /* ── rendering ───────────────────────────────────────────────── */
 
 async function renderMarkdownAsync(raw) {
@@ -177,17 +184,13 @@ async function renderMarkdownAsync(raw) {
   const wrap = document.createElement('div');
   wrap.innerHTML = html;
 
-  const diagrams = wrap.querySelectorAll('.diagram[data-mermaid]');
-  for (const el of diagrams) {
-    const code = el.getAttribute('data-mermaid')
-      .replace(/&lt;/g, '<').replace(/&gt;/g, '>')
-      .replace(/&quot;/g, '"').replace(/&amp;/g, '&');
-    try {
-      el.innerHTML = await invoke('render_diagram', { code });
-    } catch (e) {
-      el.innerHTML = `<div class="error">${escapeHtml(String(e))}</div>`;
-    }
-  }
+  // Same renderer as the preview pane (no double entity decoding).
+  // The toolbar is part of the HTML string here; its clicks are handled
+  // in onBlockContentClick.
+  await renderDiagramsIn(wrap);
+  wrap.querySelectorAll('.diagram').forEach(el => {
+    el.insertAdjacentHTML('beforeend', diagramToolbarHTML(el.classList.contains('drawing'), true));
+  });
 
   wrap.querySelectorAll('a').forEach(a => {
     const href = a.getAttribute('href') || '';
@@ -213,7 +216,7 @@ function exitBlockMode() {
   if (editingBlockIdx >= 0) {
     editingBlockIdx = -1;
   }
-  const joined = joinBlocks(currentBlocks);
+  const joined = joinBlocksForEditor(currentBlocks);
   if (joined !== editorTA.value) {
     editorTA.value = joined;
     _lastHighlightedText = null;
@@ -243,7 +246,10 @@ async function renderBlockEditor() {
     el.className = 'block';
     el.dataset.idx = String(idx);
     el.innerHTML = `<div class="block-content">${htmls[idx]}</div>`;
-    el.addEventListener('click', (e) => onBlockContentClick(e, idx));
+    // Read the index at click time: deleting a block renumbers the
+    // ones below it (reindexBlocks), and a captured idx then opened the
+    // wrong block — or none at all.
+    el.addEventListener('click', (e) => onBlockContentClick(e, parseInt(el.dataset.idx, 10)));
     container.appendChild(el);
   });
 
@@ -271,7 +277,26 @@ function onBlockContentClick(e, idx) {
     handleBlockLink(linkEl);
     return;
   }
+  const tbBtn = e.target.closest && e.target.closest('.diagram-toolbar button');
+  if (tbBtn) {
+    e.preventDefault();
+    e.stopPropagation();
+    const dEl = tbBtn.closest('.diagram');
+    const act = tbBtn.dataset.dl;
+    if (act === 'edit') editDiagramElement(dEl);
+    else if (act === 'source') onBlockClick(idx);
+    else downloadDiagram(dEl, act);
+    return;
+  }
   if (e.target.closest && e.target.closest('button, .diagram-toolbar')) return;
+  // A click on a drawing opens the drawing editor; "Text" in its
+  // toolbar edits the fence source like any other block.
+  const drawing = e.target.closest && e.target.closest('.diagram.drawing');
+  if (drawing && drawing.querySelector('svg')) {
+    e.preventDefault();
+    openDrawingFromElement(drawing);
+    return;
+  }
   onBlockClick(idx);
 }
 
@@ -316,11 +341,22 @@ async function handleBlockLink(a) {
 
 /* ── block editing ───────────────────────────────────────────── */
 
-function onBlockClick(idx, cursorPos = null) {
+async function onBlockClick(idx, cursorPos = null) {
   if (editingBlockIdx === idx) return;
   const container = document.getElementById('block-editor');
   const el = container && container.querySelector(`.block[data-idx="${idx}"]`);
   if (!el) return;
+
+  // Another block is still open (the user clicked straight from one block
+  // into the next): commit it first. Its blur handler only commits while
+  // it is still the active block, so before this the edit was silently
+  // dropped and two textareas stayed open.
+  if (editingBlockIdx >= 0) {
+    await commitBlockEdit();
+    if (!el.isConnected) return;
+    idx = parseInt(el.dataset.idx, 10);   // committing may remove a block above
+    if (editingBlockIdx === idx) return;
+  }
 
   const block = currentBlocks[idx];
   el.classList.add('editing');
@@ -375,8 +411,9 @@ async function commitBlockEdit() {
   }
 
   currentBlocks[idx].raw = newRaw;
+  // The click listener from renderBlockEditor() is still attached to
+  // `el`; adding another one here stacked up a handler per commit.
   el.innerHTML = `<div class="block-content">${await renderMarkdownAsync(newRaw)}</div>`;
-  el.addEventListener('click', (e) => onBlockContentClick(e, idx));
 
   syncBlocksToEditor();
   updateAddZoneVisibility();
@@ -391,7 +428,7 @@ function reindexBlocks() {
 }
 
 function syncBlocksToEditor() {
-  const joined = joinBlocks(currentBlocks);
+  const joined = joinBlocksForEditor(currentBlocks);
   if (joined === editorTA.value) return;
   if (typeof pushUndoSnapshot === 'function') pushUndoSnapshot();
   editorTA.value = joined;

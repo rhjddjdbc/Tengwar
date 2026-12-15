@@ -21,17 +21,35 @@ pub struct GraphData {
     pub edges: Vec<GraphEdge>,
 }
 
+/// Top-level folder of a vault-relative path; `None` for notes in the
+/// vault root and for unresolved link targets. Uses `Path` components so
+/// Windows paths (`Folder\\Note.md`) group the same as `Folder/Note.md`.
+fn top_folder(id: &str) -> Option<String> {
+    if id.starts_with("__virtual__") {
+        return None;
+    }
+    let mut parts = Path::new(id).components();
+    let first = parts.next()?;
+    parts.next()?;
+    Some(first.as_os_str().to_string_lossy().to_string())
+}
+
+/// Targets of all `[[target]]` / `[[target|display]]` links in `text`.
+///
+/// The one extractor for the link graph and the backlinks panel
+/// (`fs_ops::find_backlinks`). A link never spans lines — the same rule
+/// as `markdown::preprocess_wikilinks` — so an unclosed `[[` can't run
+/// on to the `]]` of a later link. Empty targets are skipped.
 pub fn extract_wikilinks(text: &str) -> Vec<String> {
     let mut out = Vec::new();
     let chars: Vec<char> = text.chars().collect();
     let mut i = 0;
-    while i < chars.len() {
-        if i + 1 < chars.len() && chars[i] == '[' && chars[i + 1] == '[' {
-            // find closing ]]
+    while i + 1 < chars.len() {
+        if chars[i] == '[' && chars[i + 1] == '[' {
             let mut j = i + 2;
             let mut buf = String::new();
             let mut closed = false;
-            while j < chars.len() {
+            while j < chars.len() && chars[j] != '\n' {
                 if j + 1 < chars.len() && chars[j] == ']' && chars[j + 1] == ']' {
                     closed = true;
                     break;
@@ -40,7 +58,6 @@ pub fn extract_wikilinks(text: &str) -> Vec<String> {
                 j += 1;
             }
             if closed {
-                // Support [[target|display]] syntax — take only target part
                 let target = buf.split('|').next().unwrap_or("").trim().to_string();
                 if !target.is_empty() {
                     out.push(target);
@@ -147,6 +164,16 @@ pub fn build_link_graph(root: String) -> Result<GraphData, String> {
         }
     }
 
+    // Group by top-level folder: notes in the vault root (and unresolved
+    // links) are group 0, folders are numbered 1.. in sorted order. The
+    // frontend cycles through its palette, so up to seven folders get
+    // distinct colours.
+    let mut folders: Vec<String> = node_ids.iter().filter_map(|id| top_folder(id)).collect();
+    folders.sort();
+    folders.dedup();
+    let folder_group: HashMap<String, usize> =
+        folders.into_iter().enumerate().map(|(i, f)| (f, i + 1)).collect();
+
     let nodes: Vec<GraphNode> = node_ids
         .iter()
         .map(|id| {
@@ -158,8 +185,7 @@ pub fn build_link_graph(root: String) -> Result<GraphData, String> {
                     .map(|s| s.to_string_lossy().to_string())
                     .unwrap_or_else(|| id.clone())
             };
-            // Group by top-level folder
-            let group = id.split('/').next().map(|s| s.len()).unwrap_or(0) % 8;
+            let group = top_folder(id).and_then(|f| folder_group.get(&f).copied()).unwrap_or(0);
             GraphNode { id: id.clone(), label, group }
         })
         .collect();

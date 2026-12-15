@@ -37,6 +37,12 @@ const COMMANDS = [
   { cat: 'Format', name: 'Blockquote', action: () => insertText('> ') },
   { cat: 'Format', name: 'Horizontal Rule', action: () => insertText('\n---\n') },
   { cat: 'Format', name: 'Table', action: () => insertText('\n| Col 1 | Col 2 |\n|-------|-------|\n| a     | b     |\n') },
+  { cat: 'Draw', name: 'Insert Diagram or Drawing…', action: () => dxInsertOrEditAtCursor(true) },
+  { cat: 'Draw', name: 'Insert Drawing', action: () => insertDrawing() },
+  { cat: 'Draw', name: 'Edit Drawing or Diagram at Cursor', action: () => dxInsertOrEditAtCursor(false) },
+  { cat: 'View', name: 'Start Presentation', action: () => startPresentation(false) },
+  { cat: 'View', name: 'Present from Current Slide', action: () => startPresentation(true) },
+  { cat: 'View', name: 'Settings…', action: () => openSettings() },
   { cat: 'View', name: 'Toggle Dark Mode', action: () => applyTheme(!document.body.classList.contains('preview-dark')) },
   { cat: 'View', name: 'Toggle Vim Mode', action: () => applyVim(!vimEnabled) },
   { cat: 'View', name: 'Toggle Block Editor', action: () => applyBlockMode(!blockModeEnabled) },
@@ -63,6 +69,7 @@ const COMMANDS = [
   { cat: 'Git', name: 'Set Remote…', action: () => setRemote() },
   { cat: 'Git', name: 'Switch Branch…', action: () => switchBranch() },
   { cat: 'Git', name: 'Set Token…', action: () => setGitToken() },
+  { cat: 'Git', name: 'Git & GPG (signing, encryption)…', action: () => showGitGpgDialog() },
   { cat: 'Git', name: 'Show Diff', action: () => openDiffViewer() },
 ];
 
@@ -82,6 +89,10 @@ function commandKeyHint(actionLabel) {
     'Focus Editor': 'focus-editor', 'Focus Preview': 'focus-preview',
     'Show Diff': 'git-diff',
     "Today's Note": 'today-note',
+    'Edit Drawing or Diagram at Cursor': 'insert-drawing',
+    'Insert Diagram or Drawing…': 'insert-drawing-new',
+    'Settings…': 'open-settings',
+    'Start Presentation': 'present', 'Present from Current Slide': 'present-here',
   };
   const id = map[actionLabel];
   if (!id || !keybindings[id]) return '';

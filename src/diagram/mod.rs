@@ -1,6 +1,7 @@
 //! Diagram rendering module – dispatches Mermaid-like diagram source to specialized SVG renderers.
 
 mod common;
+mod layout;
 mod class;
 mod er;
 mod sequence;
@@ -20,6 +21,8 @@ mod gitgraph;
 mod sankey;
 mod requirement;
 mod c4;
+pub mod drawing;
+pub mod symbols;
 
 use class::render_class;
 use er::render_er;
@@ -45,58 +48,99 @@ use c4::render_c4;
 pub fn render_diagram(code: String) -> Result<String, String> {
     let lines: Vec<&str> = code.lines().collect();
     let mut start = 0;
-    while start < lines.len() && lines[start].trim().is_empty() {
-        start += 1;
+    let mut fm_title: Option<String> = None;
+
+    // Skip blank lines, `%%` comments / `%%{init}%%` directives and an
+    // optional Mermaid front-matter block (`---\ntitle: …\n---`).
+    loop {
+        while start < lines.len()
+            && (lines[start].trim().is_empty() || lines[start].trim_start().starts_with("%%"))
+        {
+            start += 1;
+        }
+        if start < lines.len() && lines[start].trim() == "---" {
+            let mut j = start + 1;
+            while j < lines.len() && lines[j].trim() != "---" {
+                if let Some(t) = lines[j].trim().strip_prefix("title:") {
+                    fm_title = Some(common::unquote(t));
+                }
+                j += 1;
+            }
+            start = (j + 1).min(lines.len());
+            continue;
+        }
+        break;
     }
+
     let first = lines.get(start).map(|s| s.trim()).unwrap_or("");
-    let rest: &[&str] = if start < lines.len() {
-        &lines[start + 1..]
+    let keyword = first
+        .split(|c: char| c.is_whitespace() || c == ';' || c == ':')
+        .next()
+        .unwrap_or("");
+    let header = first[keyword.len()..].trim().trim_start_matches(':').trim();
+    let body: Vec<&str> = if start < lines.len() {
+        lines[start + 1..]
+            .iter()
+            .copied()
+            .filter(|l| !l.trim_start().starts_with("%%"))
+            .collect()
     } else {
-        &[]
+        Vec::new()
     };
 
-    if first.starts_with("classDiagram") {
-        Ok(render_class(rest))
-    } else if first.starts_with("erDiagram") {
-        Ok(render_er(rest))
-    } else if first.starts_with("sequenceDiagram") {
-        Ok(render_sequence(rest))
-    } else if first.starts_with("stateDiagram") {
-        Ok(render_state(rest))
-    } else if first.starts_with("flowchart") || first.starts_with("graph") {
-        Ok(render_flowchart(rest))
-    } else if first.starts_with("pie") {
-        Ok(render_pie(rest))
-    } else if first.starts_with("gantt") {
-        Ok(render_gantt(rest))
-    } else if first.starts_with("mindmap") {
-        Ok(render_mindmap(rest))
-    } else if first.starts_with("timeline") {
-        Ok(render_timeline(rest))
-    } else if first.starts_with("journey") {
-        Ok(render_journey(rest))
-    } else if first.starts_with("quadrantChart") {
-        Ok(render_quadrant(rest))
-    } else if first.starts_with("gitGraph") {
-        Ok(render_gitgraph(rest))
-    } else if first.starts_with("sankey") {
-        Ok(render_sankey(rest))
-    } else if first.starts_with("requirementDiagram") {
-        Ok(render_requirement(rest))
-    } else if first.starts_with("C4") {
-        Ok(render_c4(rest))
-    } else if first.starts_with("xychart") {
-        Ok(render_xychart(rest))
-    } else if first.starts_with("kanban") {
-        Ok(render_kanban(rest))
-    } else if first.starts_with("block-beta") || first.starts_with("block") {
-        Ok(render_block(rest))
-    } else if first.starts_with("packet-beta") || first.starts_with("packet") {
-        Ok(render_packet(rest))
+    // Front-matter titles become a `title` line for the types that know one.
+    let titled: Vec<String>;
+    let with_title: Vec<&str> = match &fm_title {
+        Some(t) => {
+            titled = std::iter::once(format!("title {t}"))
+                .chain(body.iter().map(|s| s.to_string()))
+                .collect();
+            titled.iter().map(|s| s.as_str()).collect()
+        }
+        None => body.clone(),
+    };
+
+    if keyword.starts_with("classDiagram") {
+        Ok(render_class(&body))
+    } else if keyword.starts_with("erDiagram") {
+        Ok(render_er(&body))
+    } else if keyword.starts_with("sequenceDiagram") {
+        Ok(render_sequence(&with_title))
+    } else if keyword.starts_with("stateDiagram") {
+        Ok(render_state(&body))
+    } else if keyword == "flowchart" || keyword == "graph" || keyword.starts_with("flowchart-") {
+        Ok(render_flowchart(header, &body))
+    } else if keyword == "pie" {
+        Ok(render_pie(header, &with_title))
+    } else if keyword == "gantt" {
+        Ok(render_gantt(&with_title))
+    } else if keyword == "mindmap" {
+        Ok(render_mindmap(&body))
+    } else if keyword == "timeline" {
+        Ok(render_timeline(&with_title))
+    } else if keyword == "journey" {
+        Ok(render_journey(&with_title))
+    } else if keyword.starts_with("quadrantChart") {
+        Ok(render_quadrant(&with_title))
+    } else if keyword.starts_with("gitGraph") {
+        Ok(render_gitgraph(header, &body))
+    } else if keyword.starts_with("sankey") {
+        Ok(render_sankey(&body))
+    } else if keyword.starts_with("requirementDiagram") {
+        Ok(render_requirement(&body))
+    } else if keyword.starts_with("C4") {
+        Ok(render_c4(&with_title))
+    } else if keyword.starts_with("xychart") {
+        Ok(render_xychart(header, &with_title))
+    } else if keyword.starts_with("kanban") {
+        Ok(render_kanban(&body))
+    } else if keyword.starts_with("block") {
+        Ok(render_block(&body))
+    } else if keyword.starts_with("packet") {
+        Ok(render_packet(&with_title))
+    } else if keyword == "drawing" {
+        Ok(drawing::render_drawing(&lines[start + 1..]))
     } else {
-        Err(format!(
-            "Unknown diagram type: {}",
-            first.split_whitespace().next().unwrap_or("")
-        ))
+        Err(format!("Unknown diagram type: {}", keyword))
     }
 }

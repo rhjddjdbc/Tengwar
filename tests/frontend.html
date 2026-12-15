@@ -64,8 +64,16 @@
      Stub Tauri so 01-core.js doesn't crash at module load.
      ═══════════════════════════════════════════════════════════════ -->
 <script>
+// A tiny fake file store, so the line-ending wrapper in 01-core.js can be
+// tested against reads, writes and renames.
+window.__fakeFiles = {};
 window.__TAURI__ = {
-  core:   { invoke: async () => null },
+  core:   { invoke: async (cmd, args) => {
+    if (cmd === 'read_text_file' || cmd === 'read_text_file_abs') return window.__fakeFiles[args.path] ?? '';
+    if (cmd === 'write_text_file' || cmd === 'write_text_file_abs') { window.__fakeFiles[args.path] = args.content; return null; }
+    if (cmd === 'rename_path') { window.__fakeFiles[args.newPath] = window.__fakeFiles[args.oldPath]; delete window.__fakeFiles[args.oldPath]; return null; }
+    return null;
+  } },
   dialog: { open: async () => null, save: async () => null },
   event:  { listen: async () => () => {} },
   opener: { openUrl: async () => {} },
@@ -85,6 +93,12 @@ window.__TAURI__ = {
 <script src="../dist/js/27-theme-presets.js"></script>
 <script src="../dist/js/31-block-editor.js"></script>
 <script src="../dist/js/33-vaults.js"></script>
+<script src="../dist/js/39-drawing-symbols.js"></script>
+<script src="../dist/js/40-drawing.js"></script>
+<script src="../dist/js/41-diagram-data.js"></script>
+<script src="../dist/js/41-diagram-types-charts.js"></script>
+<script src="../dist/js/41-diagram-types-structure.js"></script>
+<script src="../dist/js/43-presentation.js"></script>
 
 <!-- ═══════════════════════════════════════════════════════════════
      Test runner and test cases.
@@ -561,10 +575,537 @@ test('KEY_ACTIONS: no duplicate ids', () => {
   }
 });
 
+
+/* ═══════════════════════════════════════════════════════════════
+   drawings: format                       (js/40-drawing.js, core)
+   ═══════════════════════════════════════════════════════════════ */
+const TDT = window.TengwarDrawing;
+const DRAW_SRC = [
+  'canvas bg=#fffdf5',
+  '# a comment survives',
+  'rect s1 40,40 140x70 "Start" radius=12 fill=#ffc9c9',
+  'ellipse s2 260,40 120x70 "Two\\nlines"',
+  'arrow e1 s1.e -> s2 "go" route=orthogonal via=200,120',
+  'line l1 10,10 -> s2.s dash=dashed',
+  'pen p1 0,0 5,5 10,0 sw=3',
+  '',
+].join('\n');
+
+test('drawing: round trip keeps every line', () => {
+  assertEq(TDT.serialize(TDT.parse(DRAW_SRC)), DRAW_SRC);
+});
+test('drawing: parse reads shapes, edges and pens', () => {
+  const m = TDT.parse(DRAW_SRC);
+  assertEq(m.items.length, 5);
+  const s1 = m.items[0];
+  assertEq([s1.kind, s1.id, s1.x, s1.y, s1.w, s1.h, s1.text].join('|'), 'rect|s1|40|40|140|70|Start');
+  assertEq(m.items[1].text, 'Two\nlines');
+  const e1 = m.items[2];
+  assertEq(JSON.stringify([e1.from, e1.to, e1.via]), JSON.stringify([{ id: 's1', side: 'e' }, { id: 's2', side: null }, [[200, 120]]]));
+  assertEq(JSON.stringify(m.items[3].from), JSON.stringify({ x: 10, y: 10 }));
+  assertEq(m.items[4].pts.length, 3);
+});
+test('drawing: unknown lines are kept, not dropped', () => {
+  const m = TDT.parse('sparkle x 1,1\nrect a 0,0 10x10');
+  assertEq(m.raw.length, 1);
+  assert(TDT.serialize(m).includes('sparkle x 1,1'));
+});
+test('drawing: quotes and backslashes in text round-trip', () => {
+  const m = TDT.parse('rect a 0,0 10x10 "say \\"hi\\" \\\\ ok"');
+  assertEq(m.items[0].text, 'say "hi" \\ ok');
+  assertEq(TDT.parse(TDT.serialize(m)).items[0].text, 'say "hi" \\ ok');
+});
+test('drawing: duplicate ids are renamed', () => {
+  const m = TDT.parse('rect a 0,0 10x10\nrect a 20,0 10x10');
+  assert(m.items[0].id !== m.items[1].id);
+});
+test('drawing: attribute values with spaces are quoted', () => {
+  const m = TDT.parse('rect a 0,0 10x10');
+  m.items[0].attrs.title = 'two words';
+  assert(TDT.serialize(m).includes('title="two words"'));
+});
+test('drawing: invalid colours are ignored by the renderer', () => {
+  const svg = TDT.renderSVG(TDT.parse('rect a 0,0 10x10 fill=red;stroke:url(x)'));
+  assert(!svg.includes('url(x)'), 'colour injected into style');
+});
+test('drawing: text is escaped in SVG', () => {
+  const svg = TDT.renderSVG(TDT.parse('rect a 0,0 100x40 "<b>&</b>"'));
+  assert(svg.includes('&lt;b&gt;&amp;&lt;/b&gt;'));
+});
+test('drawing: empty drawing renders a placeholder', () => {
+  assert(TDT.renderSVG(TDT.parse('')).includes('drawing-empty'));
+});
+test('drawing: edge to a shape side ends on that side', () => {
+  const m = TDT.parse('rect a 0,0 100x50\nrect b 300,0 100x50\narrow e a.e -> b.w');
+  const g = TDT.edgeGeom(m.items[2], TDT.shapeMap(m), 0, 0);
+  assertEq(JSON.stringify([g.line[0], g.line[g.line.length - 1]]), JSON.stringify([[100, 25], [300, 25]]));
+});
+
+/* ═══════════════════════════════════════════════════════════════
+   drawings: Markdown integration         (js/40-drawing.js, part 3)
+   ═══════════════════════════════════════════════════════════════ */
+const MD = [
+  '---', 'title: x', '```drawing', '---',           // front matter: not a fence
+  'Intro',
+  '',
+  '```drawing',
+  'rect a 0,0 10x10',
+  '```',
+  '',
+  '````markdown',
+  '```drawing',
+  'rect inside 0,0 1x1',
+  '```',
+  '````',
+  '',
+  '- item',
+  '  ```drawing',
+  '  rect b 0,0 10x10',
+  '  ```',
+  '',
+].join('\n');
+
+test('fences: drawing fences in document order', () => {
+  const f = findDrawingFences(MD);
+  assertEq(f.length, 2);
+  assertEq(fenceBody(f[0]), 'rect a 0,0 10x10\n');
+  assertEq(fenceBody(f[1]), 'rect b 0,0 10x10\n');
+});
+test('fences: a drawing inside another code block is not a drawing', () => {
+  assert(!findDrawingFences(MD).some(f => fenceBody(f).includes('inside')));
+});
+test('fences: front matter is skipped', () => {
+  assertEq(frontMatterEnd(MD), MD.indexOf('Intro'));
+});
+test('fences: unclosed fence runs to the end', () => {
+  const f = findDrawingFences('x\n\n```drawing\nrect a 0,0 1x1');
+  assertEq(f.length, 1);
+  assert(f[0].unclosed);
+});
+test('fences: replaceFence keeps list indentation', () => {
+  const f = findDrawingFences(MD)[1];
+  const out = replaceFence(MD, f, 'rect b 5,5 10x10\nrect c 0,0 1x1\n');
+  assert(out.includes('  ```drawing\n  rect b 5,5 10x10\n  rect c 0,0 1x1\n  ```'), out);
+  assertEq(findDrawingFences(out).length, 2);
+});
+test('fences: replaceFence lengthens the fence when needed', () => {
+  const f = findDrawingFences('```drawing\nrect a 0,0 1x1\n```')[0];
+  const out = replaceFence('```drawing\nrect a 0,0 1x1\n```', f, '# ```\n```\n');
+  assert(out.startsWith('````drawing'), out);
+  assertEq(fenceBody(findDrawingFences(out)[0]), '# ```\n```\n');
+});
+test('fences: insertFenceAt adds blank lines around the block', () => {
+  const r = insertFenceAt('Line one\nLine two', 3, 'rect a 0,0 1x1\n');
+  assertEq(r.text, 'Line one\n\n```drawing\nrect a 0,0 1x1\n```\n\nLine two');
+  assertEq(r.text.slice(r.start, r.start + 10), '```drawing');
+});
+test('fences: insertFenceAt never lands inside a code block', () => {
+  const t = 'a\n\n```js\nlet x;\n```\n\nb';
+  const r = insertFenceAt(t, t.indexOf('let'), 'rect a 0,0 1x1\n');
+  assert(r.text.includes('```js\nlet x;\n```\n\n```drawing'), r.text);
+});
+test('fences: insertFenceAt into an empty document', () => {
+  assertEq(insertFenceAt('', 0, '').text, '```drawing\n```\n');
+});
+test('fences: locateDrawing falls back to the content', () => {
+  const t = 'x\n\n```drawing\nrect a 0,0 1x1\n```\n\n```drawing\nrect b 0,0 1x1\n```\n';
+  assertEq(fenceBody(locateDrawing(t, 0, 'rect b 0,0 1x1\n')), 'rect b 0,0 1x1\n');
+  assertEq(locateDrawing(t, 1, 'rect zzz 0,0 1x1\n'), null);
+});
+
+/* ═══════════════════════════════════════════════════════════════
+   joinBlocksForEditor                    (js/31-block-editor.js)
+   ═══════════════════════════════════════════════════════════════ */
+test('joinBlocksForEditor: keeps the final newline of the document', () => {
+  editorTA.value = 'a\n\nb\n';
+  assertEq(joinBlocksForEditor(splitIntoBlocks(editorTA.value)), 'a\n\nb\n');
+  editorTA.value = 'a\n\nb';
+  assertEq(joinBlocksForEditor(splitIntoBlocks(editorTA.value)), 'a\n\nb');
+  editorTA.value = '';
+});
+
+/* ═══════════════════════════════════════════════════════════════
+   Diagram tables              (js/41-diagram-data.js + 41-diagram-types-*.js)
+   ═══════════════════════════════════════════════════════════════ */
+const DDT = TengwarDiagramData;
+
+test('diagram data: both type files registered all 19 types, in gallery order', () => {
+  assertEq(DDT.types.map((t) => t.id).join(' '),
+    'pie xychart quadrant sankey gantt timeline journey kanban packet ' +
+    'flowchart sequence class state er mindmap requirement c4 gitgraph block');
+  for (const t of DDT.types) assert(DDT.byId.get(t.id) === t, 'byId knows ' + t.id);
+});
+
+test('diagram data: the kit is read-only and a type can only be defined once', () => {
+  assert(Object.isFrozen(DDT.kit), 'kit frozen');
+  let msg = '';
+  try { DDT.kit.def({ id: 'pie' }); } catch (e) { msg = e.message; }
+  assertEq(msg, 'diagram type defined twice: pie');
+  assertEq(DDT.types.length, 19);
+});
+
+test('diagram data: numbers as typed or pasted from a spreadsheet', () => {
+  const cases = [['42', 42], ['-3', -3], ['1.5', 1.5], ['1,5', 1.5], ['1.234,5', 1234.5], ['1,234.5', 1234.5],
+    ['1.234.567', 1234567], ['1,234,567', 1234567], ['1 000', 1000], ['€ 3,50', 3.5], ['42 %', 42], ['+7', 7]];
+  for (const [s, v] of cases) assertEq(DDT.num(s), v, s);
+  assertEq(DDT.num('75%', { percent: true }), 0.75);
+  assert(Number.isNaN(DDT.num('abc')) && Number.isNaN(DDT.num('')) && Number.isNaN(DDT.num('1,2,3')), 'junk is NaN');
+});
+
+test('diagram data: dates and durations (ISO, German, US; 5 Tage, 2 Wochen)', () => {
+  const iso = (s) => { const p = DDT.parseDate(s); return p ? DDT.formatDate(p, 'YYYY-MM-DD') : null; };
+  assertEq(iso('2026-11-14'), '2026-11-14');
+  assertEq(iso('14.11.2026'), '2026-11-14');
+  assertEq(iso('1.2.26'), '2026-02-01');
+  assertEq(iso('11/14/2026'), '2026-11-14');
+  assertEq(iso('31.02.2026'), null, 'no 31 February');
+  assertEq(DDT.formatDate(DDT.parseDate('2026-03-05'), 'DD.MM.YYYY'), '05.03.2026');
+  assertEq(DDT.duration('5'), '5d');
+  assertEq(DDT.duration('3 Tage'), '3d');
+  assertEq(DDT.duration('2 Wochen'), '2w');
+  assertEq(DDT.duration('1,5 w'), '1.5w');
+  assertEq(DDT.duration('4h'), '4h');
+  assertEq(DDT.duration('soon'), null);
+});
+
+test('diagram data: clipboard TSV round trip with tabs, quotes and line breaks in cells', () => {
+  const rows = [['a', 'b c', 'd"e'], ['multi\nline', '', 'x\ty']];
+  assertEq(JSON.stringify(DDT.parseTSV(DDT.toTSV(rows))), JSON.stringify(rows));
+  assertEq(JSON.stringify(DDT.parseTSV('A\tB\r\n1\t2\r\n')), JSON.stringify([['A', 'B'], ['1', '2']]), 'Windows line ends');
+  assertEq(JSON.stringify(DDT.parseCSVLine('"Solar, PV",Home,"4,5"')), JSON.stringify(['Solar, PV', 'Home', '4,5']));
+});
+
+test('diagram data: every type turns its example into code and back without change', () => {
+  for (const t of DDT.types) {
+    const g = DDT.generate(DDT.sampleModel(t.id));
+    assertEq(g.problems.length, 0, t.id + ' example has problems');
+    const back = DDT.parse(g.code);
+    assert(back && back.type === t.id, t.id + ' not recognised');
+    assertEq(DDT.generate(back).code, g.code, t.id + ' round trip');
+    assertEq(back.extra.length, 0, t.id + ' left lines over');
+  }
+});
+
+test('diagram data: detect() knows every type and drawings', () => {
+  assertEq(DDT.detect('graph TD\nA-->B'), 'flowchart');
+  assertEq(DDT.detect('---\ntitle: x\n---\n%% note\nxychart-beta\n  bar [1]'), 'xychart');
+  assertEq(DDT.detect('stateDiagram\n[*] --> A'), 'state');
+  assertEq(DDT.detect('drawing\nrect a 0,0 1x1'), 'drawing');
+  assertEq(DDT.detect('nonsense'), null);
+  assertEq(DDT.parse('nonsense'), null);
+});
+
+test('diagram data: flowchart chains, & groups, labels and subgraphs become rows', () => {
+  const m = DDT.parse('flowchart LR\n  A -- yes --> B & C\n  B -->|no| D[(DB)] --> E((End))\n  subgraph s1 [Group one]\n    F{Q?}\n  end\n  style A fill:#f00');
+  assertEq(m.opts.direction, 'LR');
+  assertEq(JSON.stringify(m.sheets.links), JSON.stringify([['A', 'B', 'yes', '-->'], ['A', 'C', 'yes', '-->'], ['B', 'D', 'no', '-->'], ['D', 'E', '', '-->']]));
+  const node = (id) => m.sheets.nodes.find((r) => r[0] === id);
+  assertEq(JSON.stringify(node('D')), JSON.stringify(['D', 'DB', 'cylinder', '']));
+  assertEq(JSON.stringify(node('F')), JSON.stringify(['F', 'Q?', 'diamond', 'Group one']));
+  assertEq(JSON.stringify(m.extra), JSON.stringify(['style A fill:#f00']));
+  assert(DDT.generate(m).code.includes('subgraph s1 ["Group one"]') || DDT.generate(m).code.includes('subgraph s1 [Group one]'), 'keeps the subgraph id');
+});
+
+test('diagram data: flowchart links may name boxes by their text', () => {
+  const m = DDT.sampleModel('flowchart');
+  m.sheets.links.push(['Database', 'Brand new box', '', '-.->']);
+  const code = DDT.generate(m).code;
+  assert(code.includes('db -.-> Brand_new_box'), code);
+  assert(code.includes('Brand_new_box[Brand new box]'), code);
+});
+
+test('diagram data: sequence keeps block structure, notes and activations', () => {
+  const m = DDT.parse('sequenceDiagram\n  participant A as Alice\n  A->>+B: hi\n  loop every day\n    B-->>-A: ok\n  end\n  Note over A,B: shared');
+  assertEq(JSON.stringify(m.sheets.parts), JSON.stringify([['A', 'Alice', 'participant']]));
+  assertEq(JSON.stringify(m.sheets.steps), JSON.stringify([['', 'A', 'B', '->>', '+', 'hi'], ['loop', '', '', '', '', 'every day'],
+    ['', 'B', 'A', '-->>', '-', 'ok'], ['end', '', '', '', '', ''], ['note over', 'A', 'B', '', '', 'shared']]));
+});
+
+test('diagram data: unbalanced sequence blocks are closed, stray "end" reported', () => {
+  const m = DDT.sampleModel('sequence');
+  m.sheets.steps = [['loop', '', '', '', '', 'x'], ['', 'U', 'B', '->>', '', 'm']];
+  const g = DDT.generate(m);
+  assert(/loop x[\s\S]*end\s*$/.test(g.code), g.code);
+  m.sheets.steps = [['end', '', '', '', '', '']];
+  assertEq(DDT.generate(m).problems[0].msg, '"end" without a block');
+});
+
+test('diagram data: class relations with cardinalities and members via colon', () => {
+  const m = DDT.parse('classDiagram\n  Animal : +int age\n  Duck "1" o-- "many" Egg : lays\n  Fooo-- Bar');
+  assertEq(JSON.stringify(m.sheets.rels), JSON.stringify([['Duck', 'o--', 'Egg', 'lays', '1', 'many'], ['Fooo', '--', 'Bar', '', '', '']]));
+  assertEq(JSON.stringify(m.sheets.members), JSON.stringify([['Animal', '+int age']]));
+});
+
+test('diagram data: ER cardinalities map both ways', () => {
+  const m = DDT.parse('erDiagram\n  A }|..|{ B : has\n  C ||--o{ D : "places"');
+  assertEq(JSON.stringify(m.sheets.rels[0]), JSON.stringify(['A', 'many', 'many', 'B', 'has', '..']));
+  assertEq(JSON.stringify(m.sheets.rels[1]), JSON.stringify(['C', 'one', 'zero-many', 'D', 'places', '--']));
+  assert(DDT.generate(m).code.includes('A }|..|{ B : "has"'));
+});
+
+test('diagram data: gantt reads German dates and writes them in the chosen format', () => {
+  const m = DDT.sampleModel('gantt');
+  m.sheets.tasks = [['S', 'Task one', 't1', '14.11.2026', '3 Tage', 'done'], ['', 'Task two', '', 'after t1', '2w', 'critical']];
+  let code = DDT.generate(m).code;
+  assert(code.includes('Task one :done, t1, 2026-11-14, 3d'), code);
+  assert(code.includes('Task two :crit, after t1, 2w'), code);
+  m.opts.dateFormat = 'DD.MM.YYYY';
+  code = DDT.generate(m).code;
+  assert(code.includes('dateFormat DD.MM.YYYY') && code.includes('t1, 14.11.2026, 3d'), code);
+  m.sheets.tasks[0][3] = 'next week';
+  assertEq(DDT.generate(m).problems[0].col, 3);
+});
+
+test('diagram data: quadrant accepts percentages and quoted names with colons', () => {
+  const m = DDT.sampleModel('quadrant');
+  m.sheets.points = [['A: one', '75%', '20'], ['B', '0.5', '150']];
+  const g = DDT.generate(m);
+  assert(g.code.includes('"A: one": [0.75, 0.2]'), g.code);
+  assertEq(g.problems.length, 1, 'y = 150 is out of range');
+  assertEq(JSON.stringify(DDT.parse(g.code).sheets.points[0]), JSON.stringify(['A: one', '0.75', '0.2']));
+});
+
+test('diagram data: xy chart series names and kinds survive a round trip', () => {
+  const m = DDT.parse('xychart-beta\n  x-axis [a, "b, c"]\n  bar "Sales" [1, 2]\n  line [3, 4]');
+  assertEq(JSON.stringify(m.series), JSON.stringify([{ name: 'Sales', kind: 'bar' }, { name: '', kind: 'line' }]));
+  assertEq(JSON.stringify(m.sheets.data), JSON.stringify([['a', '1', '3'], ['b, c', '2', '4']]));
+  assert(DDT.generate(m).code.includes('x-axis [a, "b, c"]'));
+});
+
+test('diagram data: journey reads both "Task: 5: Me" and the older "5: Task: Me"', () => {
+  const m = DDT.parse('journey\n  section Morning\n    3: Alarm: Me\n    Coffee: 5: Me, Cat');
+  assertEq(JSON.stringify(m.sheets.steps), JSON.stringify([['Morning', 'Alarm', '3', 'Me'], ['', 'Coffee', '5', 'Me, Cat']]));
+  assertEq(m.extra.length, 0);
+});
+
+// ── formulas in diagram tables ──
+const fxPie = (rows) => ({ type: 'pie', opts: { title: '', showData: false }, sheets: { slices: rows }, extra: [] });
+const fxCalc = (f, rows) => {
+  const m = fxPie((rows || [['a', '10'], ['b', '20'], ['c', '30']]).concat([['x', f]]));
+  const r = DDT.evaluate(m).get('slices:' + (m.sheets.slices.length - 1) + ':1');
+  return r.err ? r.err : Math.round(r.v * 1e9) / 1e9;
+};
+test('formulas: operators, precedence and spreadsheet symbols', () => {
+  assertEq(fxCalc('=B1+B2*2'), 50);
+  assertEq(fxCalc('=(B1+B2)*2'), 60);
+  assertEq(fxCalc('=B3:3'), 10);                 // ":" divides when it is not a range
+  assertEq(fxCalc('=B3÷3×2'), 20);
+  assertEq(fxCalc('=2^3^2'), 512);
+  assertEq(fxCalc('=-2^2'), -4);
+  assertEq(fxCalc('=50%*B2'), 10);
+  assertEq(fxCalc('=√9+B1²'), 103);
+  assertEq(fxCalc('=√-4'), '#NUM!');
+  assertEq(fxCalc('=1,5*2'), 3);                 // German decimal comma
+});
+test('formulas: functions with English and German names', () => {
+  assertEq(fxCalc('=SUM(B1:B3)'), 60);
+  assertEq(fxCalc('=SUMME(B1:B3)'), 60);
+  assertEq(fxCalc('=MITTELWERT(B1:B3)'), 20);
+  assertEq(fxCalc('=ANZAHL(A1:B3)'), 3);
+  assertEq(fxCalc('=MAX(10,20,30)'), 30);         // English argument commas
+  assertEq(fxCalc('=RUNDEN(2,345;2)'), 2.35);
+  assertEq(fxCalc('=RUNDEN(2,5)'), 3);            // German name → German decimal comma
+  assertEq(fxCalc('=ROUND(1.005;2)'), 1.01);
+  assertEq(fxCalc('=WURZEL(2,25)'), 1.5);
+  assertEq(fxCalc('=MOD(-7;3)'), 2);
+  assertEq(fxCalc('=PI*2'), Math.round(Math.PI * 2 * 1e9) / 1e9);
+});
+test('formulas: errors are spreadsheet error codes', () => {
+  assertEq(fxCalc('=B1/0'), '#DIV/0!');
+  assertEq(fxCalc('=A1*2'), '#VALUE!');
+  assertEq(fxCalc('=FOO(1)'), '#NAME?');
+  assertEq(fxCalc('=1+'), '#ERROR!');
+  assertEq(fxCalc('=B1:B3'), '#VALUE!');
+  assertEq(fxCalc('=Z1'), '#REF!');
+  const m = fxPie([['a', '=B2'], ['b', '=B1']]);
+  assertEq(DDT.evaluate(m).get('slices:0:1').err, '#REF!');
+});
+test('formulas: copying and structural changes move references', () => {
+  assertEq(DDT.fxShift('=A1+$B$2*B$3+$C4', 2, 1), '=B3+$B$2*C$3+$C6');
+  assertEq(DDT.fxShift('=A1', -1, 0), '=#REF!');
+  const ins = (at, k) => (r) => (r >= at ? r + k : r), del = (a, b) => (r) => (r < a ? r : r > b ? r - (b - a + 1) : -1);
+  assertEq(DDT.fxRemap('=SUM(B1:B3)', ins(2, 1)), '=SUM(B1:B4)');
+  assertEq(DDT.fxRemap('=SUM(B1:B4)', del(1, 2)), '=SUM(B1:B2)');
+  assertEq(DDT.fxRemap('=B2*2', del(1, 1)), '=#REF!*2');
+});
+test('formulas: kept in the block as %% fx lines and restored on open', () => {
+  const m = fxPie([['Rent', '800'], ['', ''], ['Food', '300'], ['Total', '=SUM(B1:B3)']]);
+  const g = DDT.generate(m);
+  assert(/"Total"\s*:\s*1100/.test(g.code), 'result in the diagram');
+  assert(g.code.includes('%% fx slices!B3 =SUM(B1:B2) → 1100'), 'fx line with compacted rows: ' + g.code);
+  const back = DDT.parse(g.code);
+  assertEq(back.sheets.slices[2][1], '=SUM(B1:B2)');
+  assertEq(DDT.generate(back).code, g.code);
+  const hand = DDT.parse(g.code.replace(/("Total"\s*:\s*)1100/, '$11111'));
+  assertEq(hand.sheets.slices[2][1], '1111');
+  assertEq(hand.fxDropped, 1);
+});
+
+// ── presentation: splitting a file into slides ──
+const prMd = (t) => presSplit(t).slides.map((x) => x.md.trim());
+test('presentation: "---" with an empty line above splits slides', () => {
+  assertEq(JSON.stringify(prMd('# A\ntext\n\n---\n\n# B\nmore\n')), JSON.stringify(['# A\ntext', '# B\nmore']));
+  assertEq(JSON.stringify(prMd('Title\n---\nbody')), JSON.stringify(['Title\n---\nbody']));   // a heading, not a split
+  assertEq(JSON.stringify(prMd('# A\n\n```\n\n---\n```\n\n---\n\n# B')), JSON.stringify(['# A\n\n```\n\n---\n```', '# B']));
+  assertEq(JSON.stringify(prMd('---\ntitle: x\n---\n# A\n\n---\n\n# B')), JSON.stringify(['# A', '# B']));
+});
+test('presentation: without "---", # and ## headings start slides', () => {
+  assertEq(JSON.stringify(prMd('# T\nintro\n## A\nx\n### sub\n## B\ny')), JSON.stringify(['# T\nintro', '## A\nx\n### sub', '## B\ny']));
+  assertEq(JSON.stringify(prMd('# A\n```\n# not\n```\n# B')), JSON.stringify(['# A\n```\n# not\n```', '# B']));
+  assertEq(presSplit('just text').mode, 'single');
+});
+test('presentation: "Note:" starts the speaker notes; positions point at the slide text', () => {
+  const t = '\n# A\ntext\nNote: say hi\nsecond\n\n---\n\n# B';
+  const s = presSplit(t).slides;
+  assertEq(s[0].md.trim(), '# A\ntext');
+  assertEq(s[0].notes, 'say hi\nsecond');
+  assertEq(t.slice(s[1].from, s[1].from + 3), '# B');
+  assertEq(s[0].line, 2);
+  assertEq(presLinkRefs('[x][1]\n\n[1]: https://a.b\n[^f]: note'), '\n\n[1]: https://a.b\n');
+});
+
+// ── symbol library for drawings ──
+test('symbols: one shared library — 100+ symbols in 6 groups, unique names', () => {
+  const syms = TengwarDrawing.symbols();
+  assert(syms.length >= 100, String(syms.length));
+  assertEq(TengwarDrawing.symbolCategories().length, 6);
+  assert(syms.every((m) => m.parts.length > 0), 'every symbol has parts');
+  assertEq(new Set(syms.map((m) => m.name)).size, syms.length);
+  assert(syms.every((m) => !TengwarDrawing.SHAPE_KINDS.includes(m.name)), 'no clash with shapes');
+});
+test('symbols: a symbol line parses like a shape, with the symbol\'s own size', () => {
+  const m = TengwarDrawing.parse('router r1 10,20 "Edge"\nresistor r2 0,0 160x48');
+  assertEq(m.items[0].type, 'shape');
+  assertEq(JSON.stringify([m.items[0].w, m.items[0].h]), '[56,40]');
+  assertEq(TengwarDrawing.serialize(m), 'router r1 10,20 56x40 "Edge"\nresistor r2 0,0 160x48\n');
+});
+test('symbols: parts stretch with the element; icon labels sit underneath', () => {
+  const svg = TengwarDrawing.renderSVG(TengwarDrawing.parse('resistor r 10,10 160x48'));
+  assert(svg.includes('<rect x="50" y="18" width="80" height="32"'), svg);
+  assert(svg.includes('M10,34 L50,34'), 'the lead moves and stretches');
+  assert(svg.includes('stroke:var(--d-fg'), 'schematic symbols are drawn in the text colour');
+  const it = TengwarDrawing.parse('server s 0,0 "Web"').items[0];
+  const box = TengwarDrawing.itemBox(it, { items: [it] });
+  assert(box[3] > 70, 'the selection box includes the label under the icon: ' + box);
+});
+test('symbols: connectors stop at the circle of round symbols', () => {
+  const m = TengwarDrawing.parse('internet a 0,0 48x48\nrect b 200,200 40x40\narrow e a -> b');
+  const g = TengwarDrawing.edgeGeom(m.items[2], TengwarDrawing.shapeMap(m), 0, 0);
+  const p = g.line[0], q = 24 + 24 * Math.SQRT1_2;
+  assert(Math.abs(p[0] - q) < 0.3 && Math.abs(p[1] - q) < 0.3, 'starts on the circle, not the box corner: ' + p);
+});
+
+test('diagram data: generation never breaks on hostile cell text', () => {
+  const nasty = ['x"y', 'a|b', 'c:d', '[x]', '{z}', 'end', 'line\nbreak', '-->', '#quot;', '😀', ''];
+  for (const t of DDT.types) {
+    const m = DDT.sampleModel(t.id);
+    for (const sh of t.sheets) m.sheets[sh.id] = nasty.map((s, i) => DDT.columnsFor(t, sh, m).map((_, j) => nasty[(i + j) % nasty.length]));
+    const g = DDT.generate(m);
+    assert(typeof g.code === 'string' && DDT.parse(g.code), t.id);
+  }
+});
+
+
+/* ═══════════════════════════════════════════════════════════════
+   Line endings                           (js/01-core.js)
+   The editor (and the Vim engine) only ever see "\n"; files keep
+   their own endings on disk.
+   ═══════════════════════════════════════════════════════════════ */
+test('eol: normalizeEol turns CRLF and lone CR into LF', () =>
+  assertEq(normalizeEol('a\r\nb\rc\n'), 'a\nb\nc\n'));
+test('eol: normalizeEol leaves LF text alone', () => assertEq(normalizeEol('a\nb'), 'a\nb'));
+test('eol: detectEol', () => {
+  assertEq(detectEol('a\r\nb\r\n'), '\r\n');
+  assertEq(detectEol('a\nb\n'), '\n');
+  assertEq(detectEol('no break'), '\n');
+  assertEq(detectEol('a\r\nb\r\nc\n'), '\r\n', 'majority CRLF');
+  assertEq(detectEol('a\nb\nc\r\n'), '\n', 'majority LF');
+});
+test('eol: applyEol writes CRLF and is idempotent', () => {
+  assertEq(applyEol('a\nb\n', '\r\n'), 'a\r\nb\r\n');
+  assertEq(applyEol('a\r\nb\n', '\r\n'), 'a\r\nb\r\n');
+  assertEq(applyEol('a\r\nb', '\n'), 'a\nb');
+});
+test('eol: a CRLF file reads as LF and is written back as CRLF', async () => {
+  __fakeFiles['/t/crlf.md'] = '# T\r\n\r\nx\r\n';
+  const text = await invoke('read_text_file', { path: '/t/crlf.md' });
+  assertEq(text, '# T\n\nx\n');
+  await invoke('write_text_file', { path: '/t/crlf.md', content: text + 'neu\n' });
+  assertEq(__fakeFiles['/t/crlf.md'], '# T\r\n\r\nx\r\nneu\r\n');
+});
+test('eol: an LF file stays LF', async () => {
+  __fakeFiles['/t/lf.md'] = 'a\nb\n';
+  const text = await invoke('read_text_file', { path: '/t/lf.md' });
+  await invoke('write_text_file', { path: '/t/lf.md', content: text + 'c\n' });
+  assertEq(__fakeFiles['/t/lf.md'], 'a\nb\nc\n');
+});
+test('eol: renaming a file or its folder keeps CRLF', async () => {
+  __fakeFiles['/t/d/n.md'] = 'x\r\n';
+  await invoke('read_text_file', { path: '/t/d/n.md' });
+  await invoke('rename_path', { oldPath: '/t/d', newPath: '/t/e' });
+  await invoke('write_text_file', { path: '/t/e/n.md', content: 'y\nz\n' });
+  assertEq(__fakeFiles['/t/e/n.md'], 'y\r\nz\r\n');
+});
+test('eol: new files are written with LF', async () => {
+  await invoke('write_text_file', { path: '/t/new.md', content: 'a\nb\n' });
+  assertEq(__fakeFiles['/t/new.md'], 'a\nb\n');
+});
+
+/* ═══════════════════════════════════════════════════════════════
+   Caret alignment                        (js/02-highlight.js)
+   The editor is a transparent textarea over a coloured <pre>. Both
+   must hold the same characters and wrap at the same width, or the
+   caret is drawn beside the text and typing lands elsewhere.
+   ═══════════════════════════════════════════════════════════════ */
+function __plainText(html) {
+  const d = document.createElement('div');
+  d.innerHTML = html;
+  return d.textContent;
+}
+test('caret: the highlight layer shows exactly the editor text', () => {
+  const samples = [
+    '# Titel mit **fett**, *kursiv* und `code`',
+    'Text `a` `b` und [Link](https://x.y/z?a=1&b=2) und [[Wiki|Alias]] <tag> & "q"',
+    '- [ ] offen `x`\n- [x] erledigt\n> Zitat mit __fett__ und _kursiv_',
+    '```js\nconst a = `${b}` < 3 && c;\n```\nnach dem Block',
+    'Tab\tdanach, Umlaute äöüß, Emoji 😀, ~~durch~~, ***beides***, \\*kein\\*',
+    '\n\nleere Zeilen\n\n',
+    '    eingerückt   mit Leerzeichen am Ende   ',
+  ];
+  for (const s of samples) assertEq(__plainText(highlightMarkdown(s)), s, JSON.stringify(s));
+});
+test('caret: highlight layer and textarea get the same text width with a scrollbar', () => {
+  const ta = editorTA, hl = editorHighlight;
+  const box = document.createElement('div');
+  box.style.cssText = 'position:absolute;left:-5000px;top:0;width:420px;height:200px;';
+  document.body.appendChild(box);
+  const homeTa = ta.parentNode, homeHl = hl.parentNode, nextTa = ta.nextSibling;
+  const common = 'position:absolute;top:0;bottom:0;left:0;right:0;margin:0;border:0;box-sizing:border-box;' +
+                 'padding:20px 24px 60px 68px;font:13.5px/1.7 monospace;white-space:pre-wrap;overflow-wrap:break-word;';
+  const oldTa = ta.getAttribute('style') || '', oldHl = hl.getAttribute('style') || '', oldVal = ta.value;
+  try {
+    box.appendChild(hl); box.appendChild(ta);
+    hl.style.cssText = common + 'overflow:hidden;';
+    ta.style.cssText = common + 'width:100%;height:100%;overflow-y:scroll;';   // always show a scrollbar
+    ta.value = 'Zeile\n'.repeat(80);
+    _hlRight = -1;
+    syncHighlightBox();
+    const sb = ta.offsetWidth - ta.clientWidth;
+    assertEq(hl.style.right, sb + 'px', 'highlight layer shrunk by the scrollbar');
+    assertEq(hl.clientWidth, ta.clientWidth, 'same text width (scrollbar ' + sb + ' px)');
+  } finally {
+    ta.value = oldVal;
+    ta.setAttribute('style', oldTa); hl.setAttribute('style', oldHl);
+    homeHl.insertBefore(hl, homeHl.firstChild); homeTa.insertBefore(ta, nextTa);
+    box.remove();
+    _hlRight = -1;
+  }
+});
+
 /* ═══════════════════════════════════════════════════════════════
    RUNNER
    ═══════════════════════════════════════════════════════════════ */
-(function runAll() {
+(async function runAll() {
   const resultsEl = document.getElementById('results');
   const summaryEl = document.getElementById('summary');
   let passed = 0, failed = 0;
@@ -589,7 +1130,7 @@ test('KEY_ACTIONS: no duplicate ids', () => {
       const el = document.createElement('div');
       el.className = 'test';
       try {
-        t.fn();
+        await t.fn();
         el.classList.add('pass');
         el.textContent = t.name;
         passed++;

@@ -15,6 +15,21 @@ async function openFolder() {
 }
 
 async function loadFolder(dir) {
+  // Another vault: its tabs replace the current ones (see TABS PER VAULT in 08-tabs.js).
+  // Reloading the same folder (refresh, file watcher) leaves the tabs alone.
+  const switching = (dir || null) !== (currentRepoPath || null);
+  if (switching) await leaveVault(dir);
+  let ok = false;
+  try {
+    ok = await loadFolderNow(dir);
+  } finally {
+    if (switching) await enterVault(dir);
+  }
+  await runAfterHooks('loadFolder', ok, [dir]);
+  return ok;
+}
+
+async function loadFolderNow(dir) {
   currentRepoPath = dir;
   allFiles = [];
   fileTree.innerHTML = '';
@@ -186,6 +201,12 @@ async function openFileEntry(entry) {
 }
 
 async function saveFile() {
+  const r = await saveFileNow();
+  await runAfterHooks('saveFile', r, []);
+  return r;
+}
+
+async function saveFileNow() {
   // No active tab → create an untitled buffer and route straight to
   // Save As. Lets the user hit Ctrl+S right after startup, or after
   // closing every tab, without having to click "New File" first.
@@ -208,8 +229,9 @@ async function saveFile() {
     currentFileLabel.classList.add('saved');
     currentFileLabel.classList.remove('modified');
     showToast('Saved');
+    // Saved: the crash-recovery copy goes (also for saves from other places).
+    if (typeof snapshotForRecovery === 'function') snapshotForRecovery();
     await refreshGitStatus();
-    if (tab.path) clearRecoveryFor(tab.path);
   } catch (e) { console.error(e); showToast('Save failed: ' + e, 'error'); }
 }
 
@@ -242,6 +264,7 @@ async function saveFileAs(nameOrNull) {
       }
     }
     showToast('Saved as ' + path.split('/').pop());
+    if (typeof snapshotForRecovery === 'function') snapshotForRecovery();
     if (currentRepoPath) await loadFolder(currentRepoPath);
   } catch (e) { showToast(String(e), 'error'); }
 }

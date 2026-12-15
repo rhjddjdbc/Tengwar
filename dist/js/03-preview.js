@@ -24,44 +24,115 @@ function zoomReset() { applyZoom(100); }
 
 /* ═══════════════════════════════════════════════════════════════
    RENDER (preview pane)
+
+   The new content is built off-screen — Markdown, then every diagram,
+   then local images — and swapped in at once. That keeps the preview
+   from flashing empty diagram boxes on every keystroke.
+
+   Each render takes a generation number. A render that is overtaken
+   by a newer one (slow diagram, fast typing) stops at its next await
+   instead of writing stale HTML; before, two overlapping renders both
+   ran makeInteractive() on the same DOM, so every task checkbox got
+   two click handlers and a click toggled the task twice (= no change).
    ═══════════════════════════════════════════════════════════════ */
-async function render(force = false) {
+let _renderGen = 0;
+let _renderLatest = Promise.resolve();
+
+function render(force = false) {
   const value = editorTA.value;
-  if (!force && value === _lastRenderedValue) return;
+  if (!force && value === _lastRenderedValue) return _renderLatest;
   _lastRenderedValue = value;
+  const gen = ++_renderGen;
+  const job = renderPreview(value, gen);
+  _renderLatest = job;
+  // Callers that await render() (export, print) get the newest content
+  // even if this particular render was overtaken.
+  return job.then(() => (_renderLatest !== job ? _renderLatest : undefined));
+}
+
+async function renderPreview(value, gen) {
+  const stale = () => gen !== _renderGen;
   try {
-    preview.innerHTML = await invoke('render_markdown', { input: value });
-    const diagrams = preview.querySelectorAll('.diagram[data-mermaid]');
-    for (const el of diagrams) {
-      const code = el.getAttribute('data-mermaid')
-        .replace(/&lt;/g, '<').replace(/&gt;/g, '>')
-        .replace(/&quot;/g, '"').replace(/&amp;/g, '&');
-      try {
-        el.innerHTML = await invoke('render_diagram', { code });
-        attachDiagramToolbar(el);
-      } catch (e) {
-        el.innerHTML = `<div class="error">${escapeHtml(String(e))}</div>`;
-      }
-    }
-    if (currentRepoPath) await inlineLocalImages(preview, currentRepoPath);
+    const html = await invoke('render_markdown', { input: value });
+    if (stale()) return;
+    const tmp = document.createElement('div');
+    tmp.innerHTML = html;
+    await renderDiagramsIn(tmp);
+    if (stale()) return;
+    if (currentRepoPath) await inlineLocalImages(tmp, currentRepoPath);
+    if (stale()) return;
+    const frag = document.createDocumentFragment();
+    while (tmp.firstChild) frag.appendChild(tmp.firstChild);
+    preview.replaceChildren(frag);
+    for (const el of preview.querySelectorAll('.diagram')) attachDiagramToolbar(el);
     makeInteractive();
-  } catch (e) { console.error('render error:', e); }
+  } catch (e) {
+    console.error('render error:', e);
+    if (!stale()) _lastRenderedValue = null;   // let the next call retry
+  }
+}
+
+/**
+ * Renders every diagram placeholder inside `container` in place.
+ * getAttribute() already decodes the entities the Rust side wrote into
+ * data-mermaid; the old code decoded a second time, which turned a
+ * literal "&lt;" or "&amp;" in a diagram into "<" / "&".
+ */
+async function renderDiagramsIn(container) {
+  const els = Array.from(container.querySelectorAll('.diagram[data-mermaid]'));
+  await Promise.all(els.map(async (el) => {
+    const code = el.getAttribute('data-mermaid');
+    try {
+      el.innerHTML = await invoke('render_diagram', { code });
+    } catch (e) {
+      el.innerHTML = `<div class="error">${escapeHtml(String(e))}</div>`;
+    }
+  }));
+}
+
+/** Hover toolbar of a diagram: "Edit" opens the drawing editor or, for
+ *  other diagrams, the table editor; in the block editor also "Text"
+ *  (edit the fence source instead). */
+function diagramToolbarHTML(isDrawing, inBlock) {
+  const what = isDrawing ? 'drawing' : 'diagram';
+  const edit = isDrawing ? 'Edit the drawing' : 'Edit the diagram’s data in a table';
+  return '<div class="diagram-toolbar">' +
+    `<button data-dl="edit" title="${edit}${inBlock ? '' : ' (or double-click it)'}">Edit</button>` +
+    (inBlock ? `<button data-dl="source" title="Edit the ${what} as text">Text</button>` : '') +
+    '<button data-dl="svg" title="Download SVG">SVG</button>' +
+    '<button data-dl="png" title="Download PNG">PNG</button></div>';
 }
 
 function attachDiagramToolbar(el) {
   if (el.querySelector('.diagram-toolbar')) return;
-  const tb = document.createElement('div');
-  tb.className = 'diagram-toolbar';
-  tb.innerHTML = `<button data-dl="svg" title="Download SVG">SVG</button><button data-dl="png" title="Download PNG">PNG</button>`;
-  el.appendChild(tb);
-  tb.querySelectorAll('button').forEach(btn => {
-    btn.addEventListener('click', (e) => { e.stopPropagation(); downloadDiagram(el, btn.dataset.dl); });
+  const isDrawing = el.classList.contains('drawing');
+  el.insertAdjacentHTML('beforeend', diagramToolbarHTML(isDrawing, false));
+  el.lastElementChild.querySelectorAll('button').forEach(btn => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (btn.dataset.dl === 'edit') editDiagramElement(el);
+      else downloadDiagram(el, btn.dataset.dl);
+    });
+  });
+  el.addEventListener('dblclick', (e) => {
+    if (e.target.closest('.diagram-toolbar') || (!isDrawing && !el.querySelector('svg'))) return;
+    e.preventDefault();
+    const sel = window.getSelection();
+    if (sel) sel.removeAllRanges();
+    editDiagramElement(el);
   });
 }
 
+/** Drawings open the drawing editor, everything else the table editor. */
+function editDiagramElement(el) {
+  if (el.classList.contains('drawing')) openDrawingFromElement(el);
+  else if (typeof dxEditFromElement === 'function') dxEditFromElement(el);
+}
+
 function downloadDiagram(el, format) {
-  const svg = el.querySelector('svg');
+  const svg = el.querySelector(':scope > svg') || el.querySelector('svg');
   if (!svg) { showToast('No diagram to download', 'error'); return; }
+  const base = el.classList.contains('drawing') ? 'drawing' : 'diagram';
   const clone = svg.cloneNode(true);
   clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
   clone.setAttribute('xmlns:xlink', 'http://www.w3.org/1999/xlink');
@@ -82,8 +153,8 @@ function downloadDiagram(el, format) {
   const svgFinal = '<?xml version="1.0" encoding="UTF-8"?>\n' + svgStr;
   if (format === 'svg') {
     const blob = new Blob([svgFinal], { type: 'image/svg+xml;charset=utf-8' });
-    downloadBlob(blob, 'diagram.svg');
-    showToast('Saved diagram.svg');
+    downloadBlob(blob, base + '.svg');
+    showToast('Saved ' + base + '.svg');
     return;
   }
   if (format === 'png') {
@@ -102,7 +173,7 @@ function downloadDiagram(el, format) {
       ctx.drawImage(img, 0, 0, w, h);
       URL.revokeObjectURL(url);
       canvas.toBlob(pngBlob => {
-        if (pngBlob) { downloadBlob(pngBlob, 'diagram.png'); showToast('Saved diagram.png'); }
+        if (pngBlob) { downloadBlob(pngBlob, base + '.png'); showToast('Saved ' + base + '.png'); }
         else showToast('PNG export failed', 'error');
       }, 'image/png');
     };

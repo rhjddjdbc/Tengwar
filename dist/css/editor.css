@@ -72,12 +72,24 @@
 body.preview-dark #editor::selection { background: rgba(124, 156, 255, 0.4); }
 
 /* ── Syntax tokens ─────────────────────────────────────────── */
+/* These colour the <pre> under the transparent textarea. The textarea lays
+   out plain text, so a token must NEVER change how wide a character is:
+   no padding, margin, border, letter-spacing or font-size here. Otherwise the
+   visible text drifts away from the real caret and typing lands elsewhere.
+   (Inline code used to have `padding: 0 3px`: 6 px shift per code span.)
+   Bold/italic are safe only when the font's bold/italic faces have the same
+   advance width; 02-highlight.js measures that and switches to the
+   .tw-safe-* fallbacks below when they don't (e.g. synthetic bold in WebKit). */
 .tok-heading        { color: var(--syn-heading); font-weight: 700; }
 .tok-marker         { color: var(--syn-marker); }
 .tok-bold           { color: var(--syn-bold); font-weight: 700; }
 .tok-italic         { color: var(--syn-italic); font-style: italic; }
 .tok-strike         { color: var(--syn-strike); text-decoration: line-through; }
-.tok-code           { color: var(--syn-code); background: var(--syn-code-bg); border-radius: 3px; padding: 0 3px; }
+.tok-code           { color: var(--syn-code); background: var(--syn-code-bg); border-radius: 3px; }
+#editor-highlight.tw-safe-weight .tok-heading,
+#editor-highlight.tw-safe-weight .tok-bold,
+#editor-highlight.tw-safe-weight .tok-task-checked { font-weight: inherit; -webkit-text-stroke: 0.045em currentColor; }
+#editor-highlight.tw-safe-style .tok-italic { font-style: normal; }
 .tok-code-block     { color: var(--syn-code-block); }
 .tok-fence          { color: var(--syn-marker); }
 .tok-blockquote     { color: var(--syn-blockquote); }

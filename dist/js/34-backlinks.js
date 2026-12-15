@@ -115,31 +115,8 @@ async function openBacklinkTarget(entry) {
   applyBacklinksCollapsed();
 })();
 
-// Refresh on tab switch. `switchToTab` is async, so we defer to the
-// next microtask to make sure activeTabId and the tab object are set.
-(function installBacklinkHooks() {
-  if (typeof window.switchToTab === 'function') {
-    const orig = window.switchToTab;
-    window.switchToTab = async function (id) {
-      const r = await orig.call(this, id);
-      reloadBacklinks();
-      return r;
-    };
-  }
-  if (typeof window.saveFile === 'function') {
-    const orig = window.saveFile;
-    window.saveFile = async function () {
-      const r = await orig.apply(this, arguments);
-      reloadBacklinks();
-      return r;
-    };
-  }
-  if (typeof window.loadFolder === 'function') {
-    const orig = window.loadFolder;
-    window.loadFolder = async function () {
-      const r = await orig.apply(this, arguments);
-      reloadBacklinks();
-      return r;
-    };
-  }
-})();
+// Refresh after a tab switch, a save and a folder load (see the
+// after-hooks in 01-core.js).
+afterHook('switchToTab', () => { reloadBacklinks(); });
+afterHook('saveFile', () => { reloadBacklinks(); });
+afterHook('loadFolder', () => { reloadBacklinks(); });

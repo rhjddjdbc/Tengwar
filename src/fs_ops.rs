@@ -67,7 +67,11 @@ pub(crate) fn check_in_workspace(path: &str) -> Result<(), String> {
 #[tauri::command]
 pub fn read_text_file(path: String) -> Result<String, String> {
     check_in_workspace(&path)?;
-    std::fs::read_to_string(&path).map_err(|e| format!("Read failed: {e}"))
+    let bytes = std::fs::read(&path).map_err(|e| format!("Read failed: {e}"))?;
+    if crate::gitcrypt::is_encrypted(&bytes) {
+        return Err("encrypted: This file is still encrypted — unlock the vault (Git & GPG) to read it".into());
+    }
+    String::from_utf8(bytes).map_err(|e| format!("Read failed: {e}"))
 }
 
 #[tauri::command]
@@ -369,7 +373,7 @@ pub fn find_backlinks(root: String, target: String) -> Result<Vec<BacklinkEntry>
             if !line.contains("[[") {
                 continue;
             }
-            let targets = extract_wikilink_targets(line);
+            let targets = crate::link_graph::extract_wikilinks(line);
             for target_str in targets {
                 if resolve_target(&target_str, &by_name, &target_norm) {
                     out.push(BacklinkEntry {
@@ -385,40 +389,6 @@ pub fn find_backlinks(root: String, target: String) -> Result<Vec<BacklinkEntry>
     }
 
     Ok(out)
-}
-
-fn extract_wikilink_targets(line: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    let chars: Vec<char> = line.chars().collect();
-    let mut i = 0;
-    while i + 1 < chars.len() {
-        if chars[i] == '[' && chars[i + 1] == '[' {
-            let mut j = i + 2;
-            let mut buf = String::new();
-            let mut closed = false;
-            while j < chars.len() {
-                if j + 1 < chars.len() && chars[j] == ']' && chars[j + 1] == ']' {
-                    closed = true;
-                    break;
-                }
-                if chars[j] == '\n' {
-                    break;
-                }
-                buf.push(chars[j]);
-                j += 1;
-            }
-            if closed {
-                let target = buf.split('|').next().unwrap_or("").trim().to_string();
-                if !target.is_empty() {
-                    out.push(target);
-                }
-                i = j + 2;
-                continue;
-            }
-        }
-        i += 1;
-    }
-    out
 }
 
 fn resolve_target(

@@ -150,6 +150,33 @@
   padding: 6px; display: none; z-index: 10000;
 }
 .dropdown-menu.show { display: block; animation: dd-fade 0.12s ease; }
+
+/* ── Themed list of a <select> (21-toolbar.js) — replaces the toolkit's own list ── */
+.ts-list {
+  position: fixed; z-index: 30000; min-width: 120px; max-height: 320px; overflow-y: auto;
+  padding: 4px; background: var(--bg-1); color: var(--fg-0);
+  border: 1px solid var(--border-2); border-radius: var(--radius-s); box-shadow: var(--shadow-l);
+  font-family: inherit; animation: dd-fade 0.1s ease;
+}
+.ts-item {
+  padding: 5px 10px; border-radius: 4px; cursor: pointer; white-space: nowrap; line-height: 1.35;
+}
+.ts-item.selected { font-weight: 600; }
+.ts-item.active { background: var(--accent); color: #fff; }
+.ts-item.disabled { opacity: 0.45; cursor: default; }
+.ts-group {
+  padding: 6px 10px 3px; font-size: 0.8em; font-weight: 700; letter-spacing: 0.4px;
+  text-transform: uppercase; color: var(--fg-2);
+}
+select.ts-open { border-color: var(--accent) !important; }
+
+/* ── Compact toolbar (narrow windows, see 21-toolbar.js) ── */
+#toolbar.tb-compact { gap: 4px; padding: 0 8px; }
+#toolbar.tb-compact .tool-btn { font-size: 0; gap: 0; padding: 7px 8px; }
+#toolbar.tb-compact .tool-btn > svg { margin: 0; }
+#toolbar.tb-compact .tool-btn .chev { margin-left: 2px; }
+#toolbar.tb-compact-2 #currentFile { display: none; }
+#toolbar.tb-compact-3 .zoom-group { display: none; }
 @keyframes dd-fade { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: translateY(0); } }
 .dropdown-item {
   display: flex; align-items: center; gap: 10px;
@@ -440,14 +467,15 @@ body.tile-dragging.vertical-drag, body.tile-dragging.vertical-drag * { cursor: r
 }
 
 /* ═══════════════════════════════════════════════════════════════
-   PANEL HEADERS — shared by Backlinks and Outline
+   PANEL HEADERS — shared by Backlinks, Outline and Front matter
 
-   Both panels use the same .bl-header / .bl-title / .bl-count /
+   All three panels use the same .bl-header / .bl-title / .bl-count /
    .bl-chev / .bl-list markup. Styling them via a shared selector
-   keeps the two panels in sync — no per-panel duplication.
+   keeps the panels in sync — no per-panel duplication.
    ═══════════════════════════════════════════════════════════════ */
 #backlinks-panel,
-#outline-panel {
+#outline-panel,
+#frontmatter-panel {
   flex-shrink: 0;
   border-bottom: 1px solid var(--border-1);
   background: var(--bg-0);
@@ -456,12 +484,15 @@ body.tile-dragging.vertical-drag, body.tile-dragging.vertical-drag * { cursor: r
   max-height: 40vh;
 }
 #backlinks-panel.collapsed .bl-list,
-#outline-panel.collapsed .bl-list { display: none; }
+#outline-panel.collapsed .bl-list,
+#frontmatter-panel.collapsed .bl-list { display: none; }
 #backlinks-panel.collapsed .bl-chev,
-#outline-panel.collapsed .bl-chev { transform: rotate(-90deg); }
+#outline-panel.collapsed .bl-chev,
+#frontmatter-panel.collapsed .bl-chev { transform: rotate(-90deg); }
 
 #backlinks-panel .bl-header,
-#outline-panel .bl-header {
+#outline-panel .bl-header,
+#frontmatter-panel .bl-header {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -475,14 +506,17 @@ body.tile-dragging.vertical-drag, body.tile-dragging.vertical-drag * { cursor: r
   color: var(--fg-2);
 }
 #backlinks-panel .bl-header:hover,
-#outline-panel .bl-header:hover {
+#outline-panel .bl-header:hover,
+#frontmatter-panel .bl-header:hover {
   background: var(--bg-2);
   color: var(--fg-0);
 }
 #backlinks-panel .bl-title,
-#outline-panel .bl-title { flex: 1; }
+#outline-panel .bl-title,
+#frontmatter-panel .bl-title { flex: 1; }
 #backlinks-panel .bl-count,
-#outline-panel .bl-count {
+#outline-panel .bl-count,
+#frontmatter-panel .bl-count {
   font-size: 10px;
   padding: 1px 6px;
   background: var(--bg-3);
@@ -492,7 +526,8 @@ body.tile-dragging.vertical-drag, body.tile-dragging.vertical-drag * { cursor: r
   font-family: monospace;
 }
 #backlinks-panel .bl-chev,
-#outline-panel .bl-chev {
+#outline-panel .bl-chev,
+#frontmatter-panel .bl-chev {
   width: 12px;
   height: 12px;
   stroke: currentColor;
@@ -504,7 +539,8 @@ body.tile-dragging.vertical-drag, body.tile-dragging.vertical-drag * { cursor: r
   flex-shrink: 0;
 }
 #backlinks-panel .bl-list,
-#outline-panel .bl-list {
+#outline-panel .bl-list,
+#frontmatter-panel .bl-list {
   overflow-y: auto;
   padding: 0 6px 8px;
   min-height: 40px;
@@ -688,60 +724,9 @@ body.tile-dragging.vertical-drag, body.tile-dragging.vertical-drag * { cursor: r
 /* ═══════════════════════════════════════════════════════════════
    FRONTMATTER PANEL
    ═══════════════════════════════════════════════════════════════ */
-#frontmatter-panel {
-  flex-shrink: 0;
-  border-bottom: 1px solid var(--border-1);
-  background: var(--bg-0);
-  display: flex;
-  flex-direction: column;
-  max-height: 40vh;
-}
-#frontmatter-panel.collapsed .bl-list { display: none; }
-#frontmatter-panel.collapsed .bl-chev { transform: rotate(-90deg); }
-
-#frontmatter-panel .bl-header {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 10px;
-  cursor: pointer;
-  user-select: none;
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.5px;
-  text-transform: uppercase;
-  color: var(--fg-2);
-}
-#frontmatter-panel .bl-header:hover {
-  background: var(--bg-2);
-  color: var(--fg-0);
-}
-#frontmatter-panel .bl-title { flex: 1; }
-#frontmatter-panel .bl-count {
-  font-size: 10px;
-  padding: 1px 6px;
-  background: var(--bg-3);
-  color: var(--fg-2);
-  border-radius: 8px;
-  font-weight: 700;
-  font-family: monospace;
-}
-#frontmatter-panel .bl-chev {
-  width: 12px;
-  height: 12px;
-  stroke: currentColor;
-  fill: none;
-  stroke-width: 2.5;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  transition: transform 0.15s;
-  flex-shrink: 0;
-}
-#frontmatter-panel .bl-list {
-  overflow-y: auto;
-  padding: 4px 6px 8px;
-  min-height: 40px;
-}
+/* Panel and header styles: see PANEL HEADERS. The field list gets a
+   little room above its first row. */
+#frontmatter-panel .bl-list { padding-top: 4px; }
 
 #frontmatter-panel .fm-empty {
   font-size: 11.5px;

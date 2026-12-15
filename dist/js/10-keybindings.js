@@ -28,7 +28,11 @@ const KEY_ACTIONS = [
   { id: 'insert-h3',         cat: 'Format', label: 'Heading 3',              def: '',                scope: 'editor', action: () => insertText('### ') },
   { id: 'insert-task',       cat: 'Format', label: 'Task List Item',         def: '',                scope: 'editor', action: () => insertText('- [ ] ') },
   { id: 'insert-hr',         cat: 'Format', label: 'Horizontal Rule',        def: '',                scope: 'editor', action: () => insertText('\n---\n') },
+  { id: 'insert-drawing',    cat: 'Format', label: 'Insert / Edit Drawing or Diagram', def: 'ctrl+alt+d', scope: 'global', action: () => dxInsertOrEditAtCursor(false) },
+  // Gallery even when the cursor is in a block (the new one goes below it).
+  { id: 'insert-drawing-new', cat: 'Format', label: 'Insert New Drawing or Diagram', def: 'ctrl+shift+alt+d', scope: 'global', action: () => dxInsertOrEditAtCursor(true) },
 
+  { id: 'open-settings',     cat: 'View',   label: 'Settings',               def: 'ctrl+,',          scope: 'global', action: () => (isSettingsOpen() ? closeSettings() : openSettings()) },
   { id: 'toggle-dark',       cat: 'View',   label: 'Toggle Dark Mode',       def: 'ctrl+shift+d',    scope: 'global', action: () => applyTheme(!document.body.classList.contains('preview-dark')) },
   { id: 'toggle-vim',        cat: 'View',   label: 'Toggle Vim Mode',        def: 'ctrl+shift+v',    scope: 'global', action: () => applyVim(!vimEnabled) },
   { id: 'toggle-autosave',   cat: 'View',   label: 'Toggle Auto-Save',       def: 'ctrl+shift+a',    scope: 'global', action: () => applyAutoSave(!autoSaveEnabled) },
@@ -40,6 +44,8 @@ const KEY_ACTIONS = [
   { id: 'close-tab',         cat: 'View',   label: 'Close Tab',              def: 'ctrl+w',          scope: 'global', action: () => { if (activeTabId) closeTab(activeTabId); } },
   { id: 'next-tab',          cat: 'View',   label: 'Next Tab',               def: 'ctrl+tab',        scope: 'global', action: () => cycleTab(1) },
   { id: 'prev-tab',          cat: 'View',   label: 'Previous Tab',           def: 'ctrl+shift+tab',  scope: 'global', action: () => cycleTab(-1) },
+  { id: 'present',           cat: 'View',   label: 'Present (from the Start)', def: 'f5',            scope: 'global', action: () => startPresentation(false) },
+  { id: 'present-here',      cat: 'View',   label: 'Present from Current Slide', def: 'shift+f5',    scope: 'global', action: () => startPresentation(true) },
   { id: 'open-graph',        cat: 'View',   label: 'Open Link Graph',        def: 'ctrl+g',          scope: 'global', action: () => { const p = document.getElementById('graph-popup'); if (p && p.classList.contains('show')) closeGraphView(); else openGraphView(); } },
 
   { id: 'toggle-split',      cat: 'Layout', label: 'Toggle Split Direction', def: 'ctrl+\\',         scope: 'global', action: () => window.__layout.toggleDirection() },
@@ -153,7 +159,7 @@ function shouldSkipForVim(ev) {
 }
 
 function isAnyModalOpen() {
-  const ids = ['command-popup', 'search-popup', 'command-palette', 'modal-overlay', 'search-all-popup', 'theme-editor'];
+  const ids = ['command-popup', 'search-popup', 'command-palette', 'modal-overlay', 'search-all-popup', 'theme-editor', 'drawing-editor', 'diagram-editor', 'diagram-gallery', 'presentation', 'settings-popup', 'gg-overlay'];
   for (const id of ids) {
     const el = document.getElementById(id);
     if (el && el.classList.contains('show')) return true;

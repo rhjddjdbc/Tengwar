@@ -4,6 +4,8 @@ pub mod diagram;
 pub mod export;
 pub mod fs_ops;
 pub mod git;
+pub mod gitcrypt;
+pub mod gpg;
 pub mod link_graph;
 pub mod markdown;
 pub mod search;
@@ -61,6 +63,17 @@ pub fn run() {
             git::git_status,
             git::git_stage_all,
             git::git_commit,
+            git::git_commit_signed,
+            git::git_identity,
+            git::git_set_identity,
+            git::git_set_signing,
+            git::gpg_secret_keys,
+            git::git_crypt_state,
+            git::git_crypt_enable,
+            git::git_crypt_unlock,
+            git::git_crypt_lock,
+            git::git_crypt_add_user,
+            git::git_verify_head,
             git::git_clone,
             git::git_fetch,
             git::git_pull,

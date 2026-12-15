@@ -9,9 +9,9 @@
      - block editor (focused .block-edit textarea)
 
    Vim path uses a custom event (`vim:snapshot-applied`) dispatched
-   from 06-vim.js rather than wrapping `window.applySnapshot` — the
-   calling code uses a bare lexical reference, not the window
-   property, so wrapping never took effect.
+   at the end of applySnapshot() in 06-vim.js: in Vim mode a key is
+   handled by Rust and the new text arrives asynchronously, so keyup
+   / input fire before the text has changed.
    ═══════════════════════════════════════════════════════════════ */
 
 let wlState = {
@@ -25,6 +25,10 @@ let wlState = {
 
 let _wlPopup = null;
 let _wlMirror = null;
+// The `[[` the user dismissed with Escape: the popup stays closed until
+// the cursor leaves that link. Otherwise the keyup after Escape reopened
+// it at once — and in Vim the next Escape never reached insert mode.
+let _wlDismissed = null;
 
 /* ── Editor identification ───────────────────────────────────── */
 
@@ -133,40 +137,11 @@ function getCaretRect(editor) {
     document.body.appendChild(_wlMirror);
   }
   const cs = getComputedStyle(editor);
-  const m = _wlMirror;
 
-  // position:absolute (top:0, left far off-screen) — matches the
-  // technique in 06-vim.js `ensureCaretVisible`. position:fixed with
-  // top:-99999px caused Chromium to skip layout, giving offsetTop=0
-  // and a popup that stuck to the top of the editor instead of the
-  // caret.
-  m.style.cssText =
-    'position:absolute;top:0;left:-99999px;' +
-    'visibility:hidden;pointer-events:none;' +
-    'overflow:hidden;border:0;box-sizing:border-box;margin:0;';
-
-  const props = [
-    'fontFamily', 'fontSize', 'fontWeight', 'fontStyle',
-    'letterSpacing', 'wordSpacing', 'lineHeight', 'tabSize',
-    'textTransform', 'textIndent', 'whiteSpace', 'wordBreak',
-    'overflowWrap',
-    'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft',
-  ];
-  for (const p of props) m.style[p] = cs[p];
-  m.style.width = editor.clientWidth + 'px';
-
-  const pos = editor.selectionStart;
-  m.textContent = editor.value.slice(0, pos);
-
-  const marker = document.createElement('span');
-  marker.textContent = '\u200b';
-  m.appendChild(marker);
-
-  // Force layout before reading metrics.
-  void marker.offsetTop;
-
-  const markTop = marker.offsetTop;
-  const markLeft = marker.offsetLeft;
+  // Same measurement as `ensureCaretVisible` (helper in 01-core.js):
+  // position:absolute far off-screen — position:fixed with top:-99999px
+  // made Chromium skip layout (offsetTop=0, popup stuck to the top).
+  const { top: markTop, left: markLeft } = caretOffsetInTextarea(editor, editor.selectionStart, _wlMirror);
   const lineHeight = parseFloat(cs.lineHeight) || (parseFloat(cs.fontSize) * 1.7) || 20;
 
   const rect = editor.getBoundingClientRect();
@@ -295,9 +270,12 @@ function checkWikilinkContext(editor) {
 
   const ctx = detectWikilinkContext(editor);
   if (!ctx) {
+    _wlDismissed = null;
     if (wlState.open) closeWikilinkPopup();
     return;
   }
+  if (_wlDismissed && _wlDismissed.editor === editor && _wlDismissed.start === ctx.start) return;
+  _wlDismissed = null;
   if (wlState.open && wlState.editor === editor) updateWikilinkPopup(ctx, editor);
   else openWikilinkPopup(ctx, editor);
 }
@@ -320,12 +298,8 @@ function scheduleWikilinkCheck(editor) {
 
 // 2. Vim path — 06-vim.js dispatches `vim:snapshot-applied` at the
 //    end of applySnapshot. This is the only reliable signal that the
-//    Rust state machine has committed the new text + cursor.
-//
-//    Wrapping `window.applySnapshot` never worked: the caller in
-//    12-editor-keys.js uses a bare lexical reference to the function
-//    declaration, not `window.applySnapshot`, so the wrapper was
-//    never invoked.
+//    Rust state machine has committed the new text + cursor: the key
+//    events above fire while the IPC round trip is still running.
 window.addEventListener('vim:snapshot-applied', () => {
   if (!isVimInsertMode()) {
     if (wlState.open) closeWikilinkPopup();
@@ -415,6 +389,8 @@ async function insertWikilink(file) {
 
 /* ── Keyboard navigation ───────────────────────────────────── */
 
+// Capture phase, so the editor's own keydown handler (12-editor-keys.js:
+// Vim → Rust, otherwise list continuation) never sees these keys.
 document.addEventListener('keydown', (e) => {
   if (!wlState.open) return;
   if (e.target !== wlState.editor) return;
@@ -435,6 +411,7 @@ document.addEventListener('keydown', (e) => {
   if (key === 'Escape') {
     e.preventDefault();
     e.stopPropagation();
+    _wlDismissed = { editor: wlState.editor, start: wlState.start };
     closeWikilinkPopup();
     return;
   }

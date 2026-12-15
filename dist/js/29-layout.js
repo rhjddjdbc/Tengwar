@@ -119,10 +119,11 @@
     handle.addEventListener('dblclick', () => { onReset(); apply(); save(); });
   }
 
+  // With the sidebar on the right its edge is on the left: dragging left makes it wider.
   makeDraggable(sidebarResizer, () => 'x',
-    () => ({ w: layout.sidebarWidth }),
+    () => ({ w: layout.sidebarWidth, sign: body.classList.contains('sidebar-right') ? -1 : 1 }),
     ({ dx, state }) => {
-      layout.sidebarWidth = clampW(state.w + dx);
+      layout.sidebarWidth = clampW(state.w + state.sign * dx);
       apply();
     },
     () => { layout.sidebarWidth = DEFAULTS.sidebarWidth; });
@@ -160,6 +161,14 @@
     },
     focusPreview() {
       layout.focused = layout.focused === 'preview' ? null : 'preview';
+      apply(); save();
+    },
+    /** For the settings popup: where the panes are. */
+    state() { return { direction: layout.direction, swapped: layout.swapped }; },
+    setSwapped(on) { layout.swapped = !!on; apply(); save(); },
+    setDirection(dir) {
+      if (dir !== 'horizontal' && dir !== 'vertical') return;
+      layout.direction = dir; layout.focused = null;
       apply(); save();
     },
     reset() {

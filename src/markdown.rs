@@ -71,27 +71,46 @@ pub fn render_markdown(input: String) -> String {
     let mut events_out: Vec<Event> = Vec::new();
     let mut in_mermaid = false;
     let mut mermaid_buf = String::new();
+    // ```drawing blocks go through the same diagram pipeline; the index
+    // lets the frontend find the block in the source when editing.
+    let mut in_drawing = false;
+    let mut drawing_index: usize = 0;
+    // Same for ```mermaid blocks (counted separately), so the diagram
+    // editor can find the block a rendered diagram came from.
+    let mut diagram_index: usize = 0;
     let mut list_idx: usize = 0;
     let mut replaced_stack: Vec<bool> = Vec::new();
 
     for ev in raw {
         match ev {
             Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(lang)))
-                if lang.as_ref() == "mermaid" =>
+                if matches!(fence_lang(&lang), "mermaid" | "drawing") =>
             {
                 in_mermaid = true;
+                in_drawing = fence_lang(&lang) == "drawing";
                 mermaid_buf.clear();
+                if in_drawing {
+                    mermaid_buf.push_str("drawing\n");
+                }
             }
             Event::End(TagEnd::CodeBlock) if in_mermaid => {
                 in_mermaid = false;
-                let escaped = mermaid_buf
-                    .replace('&', "&amp;")
-                    .replace('<', "&lt;")
-                    .replace('>', "&gt;")
-                    .replace('"', "&quot;");
-                events_out.push(Event::Html(
-                    format!(r#"<div class="diagram" data-mermaid="{escaped}"></div>"#).into(),
-                ));
+                let escaped = html_escape(&mermaid_buf);
+                let html = if in_drawing {
+                    drawing_index += 1;
+                    format!(
+                        r#"<div class="diagram drawing" data-mermaid="{escaped}" data-drawing-index="{}"></div>"#,
+                        drawing_index - 1
+                    )
+                } else {
+                    diagram_index += 1;
+                    format!(
+                        r#"<div class="diagram" data-mermaid="{escaped}" data-diagram-index="{}"></div>"#,
+                        diagram_index - 1
+                    )
+                };
+                in_drawing = false;
+                events_out.push(Event::Html(html.into()));
             }
             Event::Text(t) if in_mermaid => { mermaid_buf.push_str(&t); }
             Event::Code(t) if in_mermaid => { mermaid_buf.push_str(&t); }
@@ -167,6 +186,11 @@ pub fn render_markdown(input: String) -> String {
     );
 
     out
+}
+
+/// First word of a fence info string (` ```mermaid title="x" ` → `mermaid`).
+fn fence_lang(info: &str) -> &str {
+    info.split_whitespace().next().unwrap_or("")
 }
 
 fn find_task_lists(events: &[Event]) -> Vec<bool> {
@@ -293,7 +317,15 @@ fn process_line_wikilinks(line: &str) -> String {
 fn render_math(tex: &str, display: bool) -> Option<String> {
     use latex2mathml::DisplayStyle;
     let style = if display { DisplayStyle::Block } else { DisplayStyle::Inline };
-    latex2mathml::latex_to_mathml(tex, style).ok()
+    let mut mml = latex2mathml::latex_to_mathml(tex, style).ok()?;
+    // latex2mathml writes plain brackets as `<mo>(</mo>`. MathML makes such fences
+    // stretchy by default, so browsers grew the `(` of `f(t)` to the height of a
+    // neighbouring integral. As in LaTeX, only \left … \right (which latex2mathml
+    // marks stretchy="true") may grow.
+    for d in ["(", ")", "[", "]", "{", "}", "|", "‖", "⟨", "⟩"] {
+        mml = mml.replace(&format!("<mo>{d}</mo>"), &format!(r#"<mo stretchy="false">{d}</mo>"#));
+    }
+    Some(mml)
 }
 
 pub fn html_escape(s: &str) -> String {

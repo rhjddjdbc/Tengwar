@@ -43,7 +43,15 @@
     "js/36-outline.js",
     "js/37-wikilink-autocomplete.js",
     "js/38-frontmatter.js",
-    "js/39-templates.js"
+    "js/39-templates.js",
+    "js/39-drawing-symbols.js",
+    "js/40-drawing.js",
+    "js/41-diagram-data.js",
+    "js/41-diagram-types-charts.js",
+    "js/41-diagram-types-structure.js",
+    "js/42-diagram-editor.js",
+    "js/43-presentation.js",
+    "js/44-git-gpg.js"
   ];
 
   function loadScript(src) {

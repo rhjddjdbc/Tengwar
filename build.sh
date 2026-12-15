@@ -71,12 +71,42 @@ fi
 
 ok "All Rust tests passed"
 
-# Frontend tests can't run headlessly without extra tooling, but we
-# still want to remind the user they exist. Their presence is not
-# gating the build — open them manually when you touch 01-34.js.
+# Frontend tests: tests/frontend.html runs synchronously on load and
+# writes "N passed, M failed" into #summary. A headless Chromium/Chrome
+# loads it from disk and prints the finished DOM; a failure stops the
+# build. Without a Chromium the tests are skipped with a reminder.
+run_frontend_tests() {
+    local chrome="" c
+    for c in chromium chromium-browser google-chrome-stable google-chrome; do
+        if command -v "$c" >/dev/null 2>&1; then chrome="$(command -v "$c")"; break; fi
+    done
+    if [[ -z "$chrome" ]]; then
+        warn "Frontend tests not run: no Chromium / Chrome found"
+        warn "  → open  tests/frontend.html  in a browser to run them"
+        return 0
+    fi
+
+    log "Running frontend tests ($(basename "$chrome") --headless)"
+    local flags=(--headless=new --disable-gpu --allow-file-access-from-files
+                 --virtual-time-budget=20000 --dump-dom)
+    # Chromium refuses to start as root without this.
+    if (( EUID == 0 )); then flags+=(--no-sandbox); fi
+
+    local dom summary
+    dom="$(timeout 120 "$chrome" "${flags[@]}" "file://$SCRIPT_DIR/tests/frontend.html" 2>/dev/null || true)"
+    summary="$(grep -oE '[0-9]+ passed, [0-9]+ failed' <<<"$dom" | head -n1 || true)"
+
+    [[ -n "$summary" ]] \
+        || fail "Frontend tests did not finish — open tests/frontend.html in a browser to see why"
+    if [[ "$summary" != *" 0 failed" ]]; then
+        grep -oE '<div class="test fail">[^<]*' <<<"$dom" | sed 's/.*">/      /' | head -n 20 || true
+        fail "Frontend tests failed ($summary) — open tests/frontend.html for details"
+    fi
+    ok "Frontend tests passed ($summary)"
+}
+
 if [[ -f "tests/frontend.html" ]]; then
-    warn "Frontend tests not run automatically"
-    warn "  → open  tests/frontend.html  in a browser to run them"
+    run_frontend_tests
 fi
 
 # ─── Build ──────────────────────────────────────────────────────

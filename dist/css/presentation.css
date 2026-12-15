@@ -1,0 +1,130 @@
+/* ═══════════════════════════════════════════════════════════════
+   PRESENTATION MODE (dist/js/43-presentation.js)
+   Slides use the preview's theme variables, so presets, the theme
+   editor and dark mode apply here too. Around the 16:9 stage it is
+   black, like in a slide show.
+   ═══════════════════════════════════════════════════════════════ */
+#presentation { position: fixed; inset: 0; z-index: 10080; display: none; overflow: hidden; background: #050608; outline: none; user-select: none; }
+#presentation.show { display: block; }
+#presentation.idle { cursor: none; }
+#presentation [hidden] { display: none !important; }
+/* "Saved" and other routine messages would sit on the slide; errors still show. */
+body.presenting #toast:not(.error) { display: none; }
+
+.pr-stage {
+  position: absolute; left: 50%; top: 50%; width: 1280px; height: 720px; transform-origin: center center;
+  background: var(--preview-bg); color: var(--preview-fg); overflow: hidden; box-shadow: 0 0 80px rgba(0, 0, 0, 0.6);
+}
+.pr-slide { position: absolute; inset: 0; }
+.pr-slide.enter-next { animation: pr-in-next 0.24s ease-out; }
+.pr-slide.enter-prev { animation: pr-in-prev 0.24s ease-out; }
+@keyframes pr-in-next { from { opacity: 0; transform: translateX(22px); } to { opacity: 1; transform: none; } }
+@keyframes pr-in-prev { from { opacity: 0; transform: translateX(-22px); } to { opacity: 1; transform: none; } }
+
+/* ── slide content ─────────────────────────────────────────── */
+.pr-content {
+  position: absolute; inset: 0; padding: 58px 76px 52px; display: flex; flex-direction: column; overflow: hidden;
+  font-size: 30px; line-height: 1.42; color: var(--preview-fg); text-align: left;
+}
+.pr-content > * { flex: 0 0 auto; }
+.pr-content > :first-child { margin-top: 0 !important; }
+.pr-content > :last-child { margin-bottom: 0 !important; }
+.pr-content h1, .pr-content h2, .pr-content h3, .pr-content h4, .pr-content h5, .pr-content h6 {
+  color: var(--syn-heading); line-height: 1.15; margin: 0.6em 0 0.35em; border: 0; padding: 0; letter-spacing: -0.01em;
+}
+.pr-content h1 { font-size: 1.85em; font-weight: 750; }
+.pr-content h2 { font-size: 1.5em; font-weight: 700; }
+.pr-content h3 { font-size: 1.18em; font-weight: 650; }
+.pr-content h4, .pr-content h5, .pr-content h6 { font-size: 1em; font-weight: 650; }
+/* the heading that opens a slide gets a short accent bar */
+.pr-content.pr-titled > h1:first-child, .pr-content.pr-titled > h2:first-child { margin-bottom: 0.55em; }
+.pr-content.pr-titled > h1:first-child::after, .pr-content.pr-titled > h2:first-child::after {
+  content: ''; display: block; width: 2.2em; height: 0.12em; margin-top: 0.28em; border-radius: 0.06em; background: var(--accent);
+}
+.pr-content p { margin: 0.35em 0; }
+.pr-content ul, .pr-content ol { margin: 0.3em 0 0.3em 1.25em; padding: 0; }
+.pr-content li { margin: 0.22em 0; padding-left: 0.15em; }
+.pr-content li::marker { color: var(--accent); }
+.pr-content ul ul, .pr-content ol ol, .pr-content ul ol, .pr-content ol ul { font-size: 0.86em; margin-top: 0.1em; }
+.pr-content ul.task-list { list-style: none; margin-left: 0; }
+.pr-content li.task-list-item { list-style: none; display: flex; gap: 0.4em; align-items: baseline; }
+.pr-content li.task-list-item input { width: 0.8em; height: 0.8em; accent-color: var(--accent); }
+.pr-content strong { color: var(--syn-bold); font-weight: 650; }
+.pr-content a { color: var(--accent); text-decoration: none; border-bottom: 0.06em solid var(--accent-glow); }
+.pr-content code { background: var(--syn-code-bg); color: var(--syn-code); padding: 0.1em 0.35em; border-radius: 0.2em; font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 0.85em; }
+.pr-content pre {
+  margin: 0.5em 0; padding: 0.75em 1em; background: var(--syn-code-bg); border: 1px solid var(--border-1); border-radius: 10px;
+  font-size: 0.72em; line-height: 1.5; overflow: hidden; white-space: pre;
+}
+.pr-content pre code { background: none; padding: 0; color: var(--syn-code-block); font-size: inherit; }
+.pr-content blockquote {
+  margin: 0.5em 0; padding: 0.35em 0 0.35em 0.9em; border-left: 0.2em solid var(--accent); color: var(--syn-blockquote);
+  background: var(--syn-code-bg); border-radius: 0 8px 8px 0;
+}
+.pr-content table { border-collapse: collapse; margin: 0.5em 0; font-size: 0.7em; box-shadow: 0 0 0 1px var(--border-1); border-radius: 8px; overflow: hidden; }
+.pr-content th, .pr-content td { border: 1px solid var(--border-1); padding: 0.4em 0.8em; text-align: left; }
+.pr-content th { background: var(--syn-code-bg); color: var(--syn-bold); font-weight: 650; }
+.pr-content tr:nth-child(even) td { background: var(--bg-2); }
+.pr-content hr { border: 0; height: 1px; background: var(--border-2); margin: 0.8em 0; }
+.pr-content .math-display { margin: 0.5em 0; text-align: center; font-family: 'Cambria Math', 'Latin Modern Math', 'STIX Two Math', serif; font-size: 1.1em; }
+.pr-content .math-inline { font-family: 'Cambria Math', 'Latin Modern Math', 'STIX Two Math', serif; }
+.pr-content .error { font-size: 0.5em; }
+/* diagrams, drawings and pictures take the height that is left */
+.pr-content > .diagram, .pr-content > .pr-media {
+  flex: 1 1 0; min-height: 0; margin: 0.4em 0; display: flex; align-items: center; justify-content: center; overflow: hidden;
+}
+.pr-content > .diagram { padding: 14px; background: var(--d-bg); border: 1px solid var(--d-grid); border-radius: 14px; }
+.pr-content .diagram svg { width: 100%; height: 100%; max-width: 100%; display: block; margin: 0 auto; }
+.pr-content .diagram-toolbar { display: none; }
+.pr-content > .pr-media img { max-width: 100%; max-height: 100%; width: auto; height: auto; object-fit: contain; margin: 0; border-radius: 10px; }
+.pr-content img { max-width: 100%; border-radius: 10px; }
+/* title / section slides: centred, bigger */
+.pr-content.pr-center { justify-content: center; align-items: center; text-align: center; }
+.pr-content.pr-center h1 { font-size: 2.3em; margin: 0 0 0.3em; }
+.pr-content.pr-center h2 { font-size: 1.75em; margin: 0 0 0.3em; }
+.pr-content.pr-center p { color: var(--fg-1); font-size: 1.05em; max-width: 34em; }
+
+/* ── chrome: controls, progress, notes, overview ───────────── */
+.pr-controls {
+  position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 5;
+  display: flex; align-items: center; gap: 2px; padding: 5px 8px; border-radius: 12px;
+  background: rgba(18, 20, 26, 0.86); color: #e6eaf2; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.4);
+  font: 500 13px Inter, system-ui, sans-serif; transition: opacity 0.25s;
+}
+#presentation.idle .pr-controls { opacity: 0; pointer-events: none; }
+.pr-controls button {
+  width: 34px; height: 32px; display: grid; place-items: center; border: 0; border-radius: 7px;
+  background: transparent; color: inherit; cursor: pointer;
+}
+.pr-controls button:hover { background: rgba(255, 255, 255, 0.13); }
+.pr-controls svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.pr-count { min-width: 66px; text-align: center; font-variant-numeric: tabular-nums; }
+.pr-time { min-width: 50px; padding: 0 4px; text-align: center; color: #9aa4b5; font-variant-numeric: tabular-nums; }
+.pr-sep { width: 1px; height: 18px; margin: 0 5px; background: rgba(255, 255, 255, 0.18); }
+.pr-progress { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: rgba(255, 255, 255, 0.07); z-index: 4; }
+.pr-bar { height: 100%; width: 0; background: var(--accent); transition: width 0.25s ease; }
+.pr-notes {
+  position: absolute; left: 0; right: 0; bottom: 0; height: 200px; z-index: 3; padding: 12px 28px 16px; overflow-y: auto;
+  background: #111318; color: #e6eaf2; border-top: 1px solid #262b35; font: 19px/1.5 Inter, system-ui, sans-serif; user-select: text;
+}
+.pr-notes-head { display: flex; justify-content: space-between; margin-bottom: 6px; font-size: 11.5px; color: #8892a4; text-transform: uppercase; letter-spacing: 0.07em; }
+.pr-notes-text { white-space: pre-wrap; }
+.pr-notes-text.empty { color: #6c7587; font-style: italic; font-size: 15px; }
+.pr-overview { position: absolute; inset: 0; z-index: 8; display: flex; flex-direction: column; background: rgba(6, 7, 10, 0.95); color: #e6eaf2; }
+.pr-ov-head { display: flex; justify-content: space-between; align-items: baseline; padding: 18px 30px 6px; font: 600 15px Inter, system-ui, sans-serif; }
+.pr-ov-hint { font-weight: 400; font-size: 12.5px; color: #8892a4; }
+.pr-ov-grid {
+  flex: 1; overflow-y: auto; padding: 14px 30px 30px; display: grid; grid-template-columns: repeat(auto-fill, 232px);
+  gap: 22px 20px; justify-content: center; align-content: start;
+}
+.pr-thumb { display: flex; flex-direction: column; align-items: center; gap: 7px; padding: 0; border: 0; background: none; color: #aab3c3; font: 500 12px Inter, system-ui, sans-serif; cursor: pointer; outline: none; }
+.pr-thumb-box { position: relative; width: 232px; height: 130.5px; overflow: hidden; border-radius: 6px; background: var(--preview-bg); box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.12); transition: box-shadow 0.12s; }
+.pr-thumb-slide { position: absolute; left: 0; top: 0; width: 1280px; height: 720px; transform-origin: 0 0; color: var(--preview-fg); pointer-events: none; }
+.pr-thumb.current .pr-thumb-box { box-shadow: 0 0 0 3px var(--accent); }
+.pr-thumb:hover .pr-thumb-box, .pr-thumb.sel .pr-thumb-box, .pr-thumb:focus-visible .pr-thumb-box { box-shadow: 0 0 0 3px #fff; }
+.pr-thumb.current span { color: #fff; }
+.pr-black { position: absolute; inset: 0; z-index: 9; background: #000; cursor: none; }
+.pr-jump { position: absolute; top: 20px; right: 24px; z-index: 7; padding: 8px 14px; border-radius: 8px; background: rgba(18, 20, 26, 0.88); color: #fff; font: 600 15px Inter, system-ui, sans-serif; }
+.pr-loading { display: none; position: absolute; inset: 0; align-items: center; justify-content: center; color: #8892a4; font: 500 16px Inter, system-ui, sans-serif; }
+#presentation.loading .pr-loading { display: flex; }
+#presentation.loading .pr-stage, #presentation.loading .pr-controls, #presentation.loading .pr-progress { visibility: hidden; }

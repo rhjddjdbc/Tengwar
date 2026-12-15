@@ -1,84 +1,207 @@
 # Welcome to Tengwar
 
-A **native Rust + Tauri** Markdown editor with diagrams, LaTeX, Git, and more.
-Everything below works **offline** — no external services.
+Write, draw, calculate and present — all in one Markdown file.
+
+Native Rust + Tauri · works **offline** · plain text you can put in Git
+
+Note: This file is also a slide deck. Press F5 to present it, → and ← to move, N to show these speaker notes, Esc to come back to the editor.
 
 ---
 
-## Tabs & files
+## This file is a presentation
 
-- Open files from the sidebar → each becomes a **tab**
-- **Ctrl+W** closes a tab · **Ctrl+Tab** cycles between tabs
-- **Ctrl+S** saves · enable **Auto-save** in ⚙️ Settings
-- A **● dot** on a tab name means unsaved changes
+- Every line with only `---` starts a **new slide** (no `---` at all? then every `#` / `##` heading does)
+- **F5** presents from the start, **Shift+F5** from the slide at the cursor
+- **→ ← Space** move · **O** all slides · **N** notes · **F** full screen · **B** black screen
+- **Esc** goes back to the editor — at the slide you were on
+
+Note: Speaker notes are everything below a line that starts with "Note:", up to the next slide. They show in the notes panel (N) together with a timer, never on the slide.
+
+---
+
+# Write
+
+Markdown on the left, live preview on the right
+
+---
 
 ## Markdown
 
-**Bold**, *italic*, ~~strikethrough~~, `inline code`, [links](https://github.com/rhjddjdbc).
+**Bold**, *italic*, ~~strikethrough~~, `inline code` and [links](https://github.com/rhjddjdbc).
 
-## Task lists
-
-- [x] Rust backend with 19 diagram types
-- [x] Tabs, auto-save, fuzzy search
-- [x] LaTeX rendering
-- [x] Light/dark preview
-- [ ] Your next great note
-
-## Tables
-
-| Shortcut | Action |
-|----------|--------|
-| `Ctrl+P` | Fuzzy-find files |
-| `Ctrl+F` | Fuzzy-find lines |
-| `Ctrl+S` | Save current file |
-| `Ctrl+W` | Close current tab |
-| `Ctrl+Tab` | Next tab |
-| `Ctrl+= / Ctrl+-` | Zoom preview |
-| `Ctrl+Shift+D` | Toggle dark preview |
-| `Ctrl+Shift+V` | Toggle Vim mode |
-| `Ctrl+Shift+S` | Toggle auto-save |
-| `:` | Vim command popup |
-
-## LaTeX
-
-Inline math: $E = mc^2$ and $\int_0^\infty e^{-x^2}\,dx = \frac{\sqrt{\pi}}{2}$
-
-Display math:
-
-$$
-\frac{d}{dx}\left( \int_a^x f(t)\,dt \right) = f(x)
-$$
-
-## Blockquote
+- Lists, nested lists and numbered lists
+- Code blocks with syntax highlighting
 
 > The best way to predict the future is to invent it.
 > — Alan Kay
 
 ---
 
-# Diagrams
+## Task lists
 
-## Class Diagram
+- [x] Rust backend with 19 diagram types
+- [x] Drawings, symbols and formulas
+- [x] Presentations straight from the file
+- [ ] Your next great note
 
-```mermaid
-classDiagram
-  class Shape {
-    <<interface>>
-    +area() double
-  }
-  class Circle {
-    +double radius
-    +area() double
-  }
-  class AbstractNote {
-    <<abstract>>
-    +String text
-  }
-  Shape <|.. Circle
-  note for Shape "All shapes implement this"
+---
+
+## Shortcuts — files and tabs
+
+| Shortcut | Action |
+|----------|--------|
+| `Ctrl+N` | New file |
+| `Ctrl+O` | Open folder |
+| `Ctrl+P` | Fuzzy-find files |
+| `Ctrl+S` | Save current file |
+| `Ctrl+Shift+S` | Save as |
+| `Ctrl+Shift+A` | Toggle auto-save |
+| `Ctrl+W` | Close current tab |
+| `Ctrl+Tab` | Next tab |
+
+---
+
+## Shortcuts — editing and view
+
+| Shortcut | Action |
+|----------|--------|
+| `Ctrl+Shift+K` | Command palette — every command, searchable |
+| `Ctrl+F` / `Ctrl+H` | Fuzzy-find lines / find & replace |
+| `Ctrl+Alt+D` | Insert a drawing or diagram / edit the one at the cursor |
+| `F5` / `Shift+F5` | Present from the start / from the slide at the cursor |
+| `Ctrl+G` | Open link graph |
+| `Ctrl+= / Ctrl+-` | Zoom in / out |
+| `Ctrl+Shift+D` | Toggle dark mode |
+| `Ctrl+Shift+V` | Toggle Vim mode |
+| `:` | Vim command popup |
+
+---
+
+## Math
+
+Inline: $E = mc^2$ and $\int_0^\infty e^{-x^2}\,dx = \frac{\sqrt{\pi}}{2}$
+
+$$
+\frac{d}{dx}\left( \int_a^x f(t)\,dt \right) = f(x)
+$$
+
+---
+
+## Notes that link to each other
+
+- Type `[[` and pick a note — the link becomes `[[Note name]]`
+- **Backlinks** in the sidebar show which notes point to the open one
+- **Ctrl+G** opens the link graph of the whole folder
+- `[[Note name|other text]]` shows other text for the same link
+
+---
+
+# Draw
+
+Like draw.io — but stored as text inside the Markdown file
+
+---
+
+## A drawing
+
+```drawing
+rect idea 20,50 130x60 "Idea" radius=30
+diamond q 210,35 140x90 "Worth it?"
+rect draw 420,50 140x60 "Draw it" radius=8 fill=#e7f5ff stroke=#1971c2
+cylinder md 420,180 140x80 "Saved as text" fill=#ebfbee stroke=#2f9e44
+arrow e1 idea -> q
+arrow e2 q -> draw "yes"
+arrow e3 q.s -> idea.s "no" route=orthogonal
+arrow e4 draw -> md route=orthogonal
+note tip 160,190 200x70 "Double-click a drawing to edit it"
+user me 50,190 44x48 "You"
+arrow e5 me -> tip
 ```
 
-## Sequence Diagram
+One line per shape or arrow in a ` ```drawing ` block — it diffs cleanly in Git.
+
+---
+
+## The drawing editor
+
+- **Double-click** a drawing (or hover → **Edit**) to open it
+- Pick a shape on the left, drag the **blue dots** to connect shapes
+- Double-click to write text, **Ctrl+Enter** saves and closes
+- **Draw** or **Ctrl+Alt+D** starts a new one — **Shift**+click **Draw** even when the cursor is in a drawing
+
+---
+
+## Symbols
+
+```drawing
+internet s1 124,271 48x48
+firewall s2 310,273 56x44
+server s3 504,265 48x60 "Web"
+storage s4 692,271 52x48
+arrow e1 s1 -> s2
+arrow e2 s2 -> s3
+arrow e3 s3 -> s4
+```
+
+**I** opens the library: 100+ symbols for networks, software, flowcharts, UML, circuits and signs — the search also knows German words like *Widerstand* or *Drucker*.
+
+---
+
+# Diagrams from a table
+
+19 diagram types, filled in like a spreadsheet
+
+---
+
+## Like a spreadsheet
+
+- **Draw** (or **Ctrl+Alt+D**) shows a gallery of all diagram types
+- Each type opens as a **table** — type, or paste cells from Excel
+- **Insert** writes a normal ` ```mermaid ` block, so it stays plain text
+- **Double-click any diagram** on the next slides to edit its data
+
+---
+
+## Formulas
+
+```mermaid
+xychart-beta
+    title "Revenue 2027"
+    x-axis [Q1, Q2, Q3, Q4]
+    bar "Revenue" [120, 150, 170, 210]
+    bar "Costs" [80, 95, 100, 130]
+    line "Profit" [40, 55, 70, 80]
+    %% fx data!D1 =B1-C1 → 40
+    %% fx data!D2 =B2-C2 → 55
+    %% fx data!D3 =B3-C3 → 70
+    %% fx data!D4 =B4-C4 → 80
+```
+
+*Profit* is calculated: `=B1-C1` — also `=SUMME(B1:B4)`, `=√B2`, `=B2*15%`
+
+Note: Double-click the chart to see the formulas in the table. They are stored as "%% fx" comments in the block, which every renderer skips.
+
+---
+
+## Flowchart
+
+```mermaid
+flowchart TD
+  subgraph Frontend
+    A[UI] --> B[State]
+  end
+  subgraph Backend
+    C[API] --> D[DB]
+  end
+  B --> C
+  D --> E{OK?}
+  E -->|yes| F[Done]
+  E -->|no| C
+```
+
+---
+
+## Sequence diagram
 
 ```mermaid
 sequenceDiagram
@@ -98,7 +221,31 @@ sequenceDiagram
   end
 ```
 
-## State Diagram
+---
+
+## Class diagram
+
+```mermaid
+classDiagram
+  class Shape {
+    <<interface>>
+    +area() double
+  }
+  class Circle {
+    +double radius
+    +area() double
+  }
+  class AbstractNote {
+    <<abstract>>
+    +String text
+  }
+  Shape <|.. Circle
+  note for Shape "All shapes implement this"
+```
+
+---
+
+## State diagram
 
 ```mermaid
 stateDiagram-v2
@@ -113,7 +260,9 @@ stateDiagram-v2
   Done --> [*]
 ```
 
-## ER Diagram
+---
+
+## Entity relationship
 
 ```mermaid
 erDiagram
@@ -132,23 +281,9 @@ erDiagram
   }
 ```
 
-## Flowchart
+---
 
-```mermaid
-flowchart TD
-  subgraph Frontend
-    A[UI] --> B[State]
-  end
-  subgraph Backend
-    C[API] --> D[DB]
-  end
-  B --> C
-  D --> E{OK?}
-  E -->|yes| F[Done]
-  E -->|no| C
-```
-
-## Pie Chart
+## Pie chart
 
 ```mermaid
 pie title Time spent coding
@@ -157,6 +292,8 @@ pie title Time spent coding
   "Debug" : 25
   "Coffee" : 10
 ```
+
+---
 
 ## Gantt
 
@@ -171,6 +308,8 @@ gantt
     Frontend :8d
     Ship :milestone, 0d
 ```
+
+---
 
 ## Mindmap
 
@@ -188,6 +327,8 @@ mindmap
       Redis
 ```
 
+---
+
 ## Timeline
 
 ```mermaid
@@ -199,7 +340,9 @@ timeline
   Q4 : Launch
 ```
 
-## Journey
+---
+
+## User journey
 
 ```mermaid
 journey
@@ -212,7 +355,9 @@ journey
     2: Meeting: Me, Boss
 ```
 
-## Quadrant Chart
+---
+
+## Quadrant chart
 
 ```mermaid
 quadrantChart
@@ -228,7 +373,9 @@ quadrantChart
   Feature C: [0.8, 0.2]
 ```
 
-## Git Graph
+---
+
+## Git graph
 
 ```mermaid
 gitGraph
@@ -242,6 +389,8 @@ gitGraph
   commit id:"a2"
 ```
 
+---
+
 ## Sankey
 
 ```mermaid
@@ -252,7 +401,9 @@ sankey-beta
   Blog,Signup,10
 ```
 
-## Requirement Diagram
+---
+
+## Requirements
 
 ```mermaid
 requirementDiagram
@@ -271,7 +422,9 @@ requirementDiagram
   login - contains -> password
 ```
 
-## C4 Context
+---
+
+## C4 context
 
 ```mermaid
 C4Context
@@ -282,16 +435,7 @@ C4Context
   Rel(app, db, "reads/writes")
 ```
 
-## XY Chart
-
-```mermaid
-xychart-beta
-  title "Sales by quarter"
-  x-axis [Q1, Q2, Q3, Q4]
-  y-axis "Revenue" 0 --> 100
-  bar [30, 60, 45, 80]
-  line [25, 55, 50, 90]
-```
+---
 
 ## Kanban
 
@@ -306,7 +450,9 @@ kanban
     Setup CI
 ```
 
-## Block Diagram
+---
+
+## Block diagram
 
 ```mermaid
 block-beta
@@ -315,7 +461,9 @@ block-beta
   d["Cache"] e["Queue"] f["Worker"]
 ```
 
-## Packet Diagram
+---
+
+## Packet diagram
 
 ```mermaid
 packet-beta
@@ -327,9 +475,16 @@ packet-beta
 
 ---
 
-## Tips
+## More tips
 
-- **Diagram download** — hover over any diagram to reveal **SVG** / **PNG** buttons
-- **Zoom** — use **− 100% + Fit** in the toolbar
-- **Vim commands** — press `:` in normal mode: `:w`, `:e file.md`, `:s/old/new/g`, `:42`
-- **Git** — set a token with the 🔑 button to enable push/pull
+- **Diagram download** — hover over a diagram for **SVG** / **PNG**
+- **Export** — HTML, or **Ctrl+Alt+P** for print / PDF
+- **Vim** — `:w`, `:e file.md`, `:s/old/new/g`, `:42` in normal mode
+- **Git** — commit, push and pull from the sidebar; set a token with 🔑
+- **Journal** — **Ctrl+Shift+T** opens today's note
+
+---
+
+# Your turn
+
+**Esc** back to the editor · **Ctrl+N** new file · **Ctrl+Shift+K** every command

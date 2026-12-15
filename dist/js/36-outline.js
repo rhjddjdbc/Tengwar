@@ -173,21 +173,5 @@ function scheduleOutlineRefresh() {
 editorTA.addEventListener('input', scheduleOutlineRefresh);
 
 // Immediate refresh on tab switch and file load
-(function installOutlineHooks() {
-  if (typeof window.switchToTab === 'function') {
-    const orig = window.switchToTab;
-    window.switchToTab = async function (id) {
-      const r = await orig.call(this, id);
-      renderOutline();
-      return r;
-    };
-  }
-  if (typeof window.loadFolder === 'function') {
-    const orig = window.loadFolder;
-    window.loadFolder = async function () {
-      const r = await orig.apply(this, arguments);
-      renderOutline();
-      return r;
-    };
-  }
-})();
+afterHook('switchToTab', () => { renderOutline(); });
+afterHook('loadFolder', () => { renderOutline(); });

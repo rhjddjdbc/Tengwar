@@ -117,3 +117,50 @@ fn render_mermaid_block_emits_placeholder() {
     assert!(out.contains(r#"class="diagram""#), "got: {out}");
     assert!(out.contains("data-mermaid="));
 }
+#[test]
+fn mermaid_blocks_are_numbered_apart_from_drawings() {
+    let html = render_markdown(
+        "```mermaid\npie\n  A : 1\n```\n\n```drawing\nrect a 0,0 10x10\n```\n\n```mermaid\npie\n  B : 2\n```\n".to_string(),
+    );
+    assert!(html.contains(r#"data-diagram-index="0""#), "{html}");
+    assert!(html.contains(r#"data-diagram-index="1""#), "{html}");
+    assert!(html.contains(r#"data-drawing-index="0""#), "{html}");
+    assert!(!html.contains(r#"data-diagram-index="2""#), "{html}");
+}
+
+#[test]
+fn render_drawing_block_emits_indexed_placeholder() {
+    let html = render_markdown("```drawing\nrect a 0,0 10x10\n```\n\ntext\n\n```drawing\n```\n".to_string());
+    assert!(html.contains(r#"class="diagram drawing""#));
+    assert!(html.contains(r#"data-drawing-index="0""#));
+    assert!(html.contains(r#"data-drawing-index="1""#));
+    assert!(html.contains("data-mermaid=\"drawing\nrect a 0,0 10x10\n\""));
+}
+
+#[test]
+fn mermaid_info_string_with_extra_words() {
+    let html = render_markdown("```mermaid title=x\ngraph TD\nA-->B\n```\n".to_string());
+    assert!(html.contains(r#"class="diagram""#));
+}
+
+#[test]
+fn drawing_source_is_attribute_escaped() {
+    let html = render_markdown("```drawing\nrect a 0,0 10x10 \"<b>&\"\n```\n".to_string());
+    assert!(html.contains("&quot;&lt;b&gt;&amp;&quot;"));
+}
+
+/* ── Math ──────────────────────────────────────────────────── */
+
+#[test]
+fn plain_brackets_in_math_do_not_stretch() {
+    // As in LaTeX, only \left … \right grows with its content. Browsers stretch an
+    // <mo>(</mo> without attributes to the height of the whole row, so `f(t)` next to
+    // an integral got parentheses as tall as the integral.
+    let html = render_markdown(r"$$\frac{d}{dx}\left( \int_a^x f(t)\,dt \right) = f(x) + [y] + \{z\}$$".into());
+    assert_eq!(html.matches(r#"<mo stretchy="true" form="prefix">(</mo>"#).count(), 1, "{html}");
+    assert_eq!(html.matches(r#"<mo stretchy="true" form="postfix">)</mo>"#).count(), 1, "{html}");
+    for d in ["(", ")", "[", "]", "{", "}"] {
+        assert!(html.contains(&format!(r#"<mo stretchy="false">{d}</mo>"#)), "{d} in {html}");
+        assert!(!html.contains(&format!("<mo>{d}</mo>")), "{d} in {html}");
+    }
+}

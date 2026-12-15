@@ -10,6 +10,9 @@
 <link rel="stylesheet" href="css/editor.css">
 <link rel="stylesheet" href="css/preview.css">
 <link rel="stylesheet" href="css/modals.css">
+<link rel="stylesheet" href="css/drawing.css">
+<link rel="stylesheet" href="css/diagram-editor.css">
+<link rel="stylesheet" href="css/presentation.css">
 </head>
 <body>
 
@@ -49,6 +52,9 @@
       <div class="git-row">
         <button class="git-action-btn" id="git-remote-btn"><span class="ico"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg></span> Remote</button>
         <button class="git-action-btn" id="git-token-btn"><span class="ico"><svg viewBox="0 0 24 24"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/></svg></span> Token</button>
+      </div>
+      <div class="git-row">
+        <button class="git-action-btn" id="git-gpg-btn" style="flex:1"><span class="ico"><svg viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg></span> Git &amp; GPG</button>
       </div>
       <div class="git-row">
         <button class="git-action-btn" id="git-diff-btn" style="flex:1">
@@ -144,6 +150,14 @@
       <svg viewBox="0 0 24 24"><circle cx="6" cy="6" r="3"/><circle cx="18" cy="6" r="3"/><circle cx="12" cy="18" r="3"/><line x1="9" y1="6" x2="15" y2="6"/><line x1="7" y1="9" x2="11" y2="15"/><line x1="17" y1="9" x2="13" y2="15"/></svg>
       Graph
     </button>
+    <button class="tool-btn" id="drawBtn" title="Insert a drawing or diagram, or edit the one at the cursor (Ctrl+Alt+D) — Shift+click inserts a new one even then (Ctrl+Shift+Alt+D)">
+      <svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="5" rx="1"/><circle cx="17.5" cy="16.5" r="3.5"/><path d="M6.5 8v4.5a4 4 0 0 0 4 4H14"/><path d="M12 14.5l2 2-2 2"/></svg>
+      Draw
+    </button>
+    <button class="tool-btn" id="presentBtn" title="Present this file as slides (F5 · Shift+F5 or Shift+click: from the current slide)">
+      <svg viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="13" rx="2"/><path d="M12 16v4M8 21h8"/><path d="M10 7.5v5l4.5-2.5z"/></svg>
+      Present
+    </button>
     <div class="toolbar-divider"></div>
 
     <div class="dropdown" id="exportDropdown">
@@ -184,33 +198,10 @@
       </div>
     </div>
 
-    <div class="dropdown" id="settingsDropdown">
-      <button class="tool-btn dropdown-toggle" data-toggle>
-        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
-        Settings
-        <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg>
-      </button>
-      <div class="dropdown-menu">
-        <div class="dropdown-label">Appearance</div>
-        <button class="dropdown-item" data-action="toggle-theme" id="themeItem"><span class="dd-check">✓</span><span class="dd-icon"><svg viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg></span> Dark mode</button>
-        <button class="dropdown-item" data-action="toggle-sidebar" id="sidebarItem"><span class="dd-check">✓</span><span class="dd-icon"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="15" y1="3" x2="15" y2="21"/></svg></span> Sidebar on right</button>
-        <div class="dropdown-sep"></div>
-        <div class="dropdown-label">Editor</div>
-        <button class="dropdown-item" data-action="toggle-vim" id="vimItem"><span class="dd-check">✓</span><span class="dd-icon"><svg viewBox="0 0 24 24"><path d="M4 7l4 10 4-10"/><path d="M14 7v10m0-5h6"/></svg></span> Vim keybindings</button>
-        <button class="dropdown-item" data-action="toggle-block-mode" id="blockModeItem"><span class="dd-check">✓</span><span class="dd-icon"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="5" rx="1"/><rect x="3" y="13" width="18" height="7" rx="1"/></svg></span> Block editor</button>
-        <button class="dropdown-item" data-action="toggle-autosave" id="autosaveItem"><span class="dd-check">✓</span><span class="dd-icon"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 15"/></svg></span> Auto-save</button>
-        <button class="dropdown-item" data-action="toggle-scrollsync" id="scrollSyncItem"><span class="dd-check">✓</span><span class="dd-icon"><svg viewBox="0 0 24 24"><line x1="12" y1="3" x2="12" y2="21"/><polyline points="8 7 12 3 16 7"/><polyline points="8 17 12 21 16 17"/></svg></span> Scroll sync</button>
-        <div class="dropdown-sep"></div>
-        <div class="dropdown-label">Colors</div>
-        <button class="dropdown-item" data-action="edit-theme" id="editThemeItem"><span class="dd-check">✓</span><span class="dd-icon"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M2 12h2m16 0h2M4.9 19.1l1.4-1.4m11.4-11.4 1.4-1.4"/></svg></span> Edit theme…</button>
-        <div class="dropdown-sep"></div>
-        <div class="dropdown-label">Keys</div>
-        <button class="dropdown-item" data-action="edit-keybindings"><span class="dd-check">✓</span><span class="dd-icon"><svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="2"/><line x1="7" y1="10" x2="7" y2="10"/><line x1="11" y1="10" x2="11" y2="10"/><line x1="15" y1="10" x2="15" y2="10"/><line x1="7" y1="14" x2="17" y2="14"/></svg></span> Keyboard shortcuts…</button>
-        <div class="dropdown-sep"></div>
-        <div class="dropdown-label">Files</div>
-        <button class="dropdown-item" data-action="open-templates-settings"><span class="dd-check">✓</span><span class="dd-icon"><svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="9" y1="13" x2="15" y2="13"/><line x1="9" y1="17" x2="13" y2="17"/></svg></span> Templates &amp; journal…</button>
-      </div>
-    </div>
+    <button class="tool-btn" id="settingsBtn" title="Settings (Ctrl+,)">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+      Settings
+    </button>
 
     <div class="zoom-group">
       <button id="zoomOutBtn" title="Zoom out">−</button>
@@ -266,8 +257,8 @@
   <div class="rb-content">
     <svg viewBox="0 0 24 24"><path d="M12 2v2m0 16v2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M2 12h2m16 0h2M4.9 19.1l1.4-1.4m11.4-11.4 1.4-1.4"/></svg>
     <span id="rb-text">Unsaved changes recovered</span>
-    <button class="rb-btn" id="rb-view">View</button>
-    <button class="rb-btn" id="rb-dismiss">Dismiss</button>
+    <button class="rb-btn" id="rb-view" title="Reopen these files with the recovered text (unsaved)">Restore</button>
+    <button class="rb-btn" id="rb-dismiss" title="Throw the recovered text away">Discard</button>
     <button class="rb-btn" id="rb-close">✕</button>
   </div>
 </div>
@@ -429,6 +420,18 @@
   </div>
 </div>
 
+<div id="settings-popup" role="dialog" aria-label="Settings">
+  <div class="st-box">
+    <div class="st-header">
+      <svg viewBox="0 0 24 24" class="kb-header-icon"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+      <h3>Settings</h3>
+      <span style="flex:1"></span>
+      <button class="kb-btn" id="st-close" title="Close (Esc)">✕</button>
+    </div>
+    <div class="st-body" id="st-body"></div>
+  </div>
+</div>
+
 <div id="diff-popup">
   <div class="diff-box">
     <div class="diff-header">
@@ -445,6 +448,10 @@
   </div>
 </div>
 
+<div id="drawing-editor"></div>
+<div id="diagram-gallery"></div>
+<div id="diagram-editor"></div>
+<div id="presentation" tabindex="-1" aria-label="Presentation"></div>
 <div id="modal-overlay"><div class="modal" id="modal-content"></div></div>
 <div id="toast"></div>
 <div id="graph-popup">
@@ -457,11 +464,11 @@
       <label class="graph-opt"><input type="checkbox" id="graph-labels" checked> Labels</label>
       <button class="diff-btn" id="graph-refresh">Refresh</button>
       <button class="diff-btn" id="graph-zoom-out">−</button>
-      <button class="diff-btn" id="graph-zoom-reset">100%</button>
+      <button class="diff-btn" id="graph-zoom-reset" title="Fit to view">100%</button>
       <button class="diff-btn" id="graph-zoom-in">+</button>
       <button class="diff-btn" id="graph-close">✕</button>
     </div>
-    <div class="graph-body" id="graph-body">
+    <div class="graph-body" id="graph-body" tabindex="-1">
       <svg id="graph-svg"></svg>
     </div>
   </div>

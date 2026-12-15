@@ -1,37 +1,50 @@
-use super::common::{esc, err, svg_start};
+use super::common::{esc, err, n, svg_start, text_width};
 
 pub(crate) fn render_quadrant(lines: &[&str]) -> String {
     let mut title = String::new();
     let mut x_axis = ("Low".to_string(), "High".to_string());
     let mut y_axis = ("Low".to_string(), "High".to_string());
-    let mut quadrants = ["Q1".to_string(), "Q2".to_string(), "Q3".to_string(), "Q4".to_string()];
+    let mut quadrants = [String::new(), String::new(), String::new(), String::new()];
     let mut points: Vec<(String, f64, f64)> = Vec::new();
 
     for raw in lines {
         let line = raw.trim();
         if line.is_empty() || line.starts_with("quadrantChart") { continue; }
         if let Some(t) = line.strip_prefix("title ") { title = t.trim().to_string(); continue; }
+        // `x-axis Low --> High` or just `x-axis Low`.
         if let Some(x) = line.strip_prefix("x-axis ") {
-            let p: Vec<&str> = x.split("-->").map(|s| s.trim()).collect();
-            if p.len() == 2 { x_axis = (p[0].into(), p[1].into()); }
+            let p: Vec<&str> = x.split("-->").map(|s| s.trim().trim_matches('"')).collect();
+            x_axis = (p[0].into(), p.get(1).copied().unwrap_or("").into());
             continue;
         }
         if let Some(y) = line.strip_prefix("y-axis ") {
-            let p: Vec<&str> = y.split("-->").map(|s| s.trim()).collect();
-            if p.len() == 2 { y_axis = (p[0].into(), p[1].into()); }
+            let p: Vec<&str> = y.split("-->").map(|s| s.trim().trim_matches('"')).collect();
+            y_axis = (p[0].into(), p.get(1).copied().unwrap_or("").into());
             continue;
         }
+        // Mermaid writes `quadrant-1 Expand`; `quadrant-1: Expand` is
+        // accepted too. (Only the colon form used to work, so the labels of
+        // every real-world chart were missing.)
         if let Some(q) = line.strip_prefix("quadrant-") {
-            if let Some(colon) = q.find(':') {
-                if let Ok(idx) = q[..colon].trim().parse::<usize>() {
-                    if (1..=4).contains(&idx) { quadrants[idx - 1] = q[colon + 1..].trim().to_string(); }
-                }
+            let digits = q.chars().take_while(|c| c.is_ascii_digit()).count();
+            if let Ok(idx) = q[..digits].parse::<usize>() {
+                let label = q[digits..].trim_start().trim_start_matches(':').trim().trim_matches('"');
+                if (1..=4).contains(&idx) { quadrants[idx - 1] = label.to_string(); }
             }
             continue;
         }
-        if let Some(colon) = line.find(':') {
-            let name = line[..colon].trim().to_string();
+        // A quoted name may itself contain a colon: `"Point: one": [0.3, 0.6]`.
+        let colon = if let Some(after) = line.strip_prefix('"') {
+            after.find('"').and_then(|q| line[q + 2..].find(':').map(|c| c + q + 2))
+        } else {
+            line.find(':')
+        };
+        if let Some(colon) = colon {
+            let name = line[..colon].trim().trim_matches('"').to_string();
             let rest = line[colon + 1..].trim();
+            // Points may carry styling after the coordinates
+            // (`Point A: [0.3, 0.6] radius: 12`), which is ignored here.
+            let rest = match rest.find(']') { Some(e) => &rest[..=e], None => rest };
             if let Some(inner) = rest.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
                 let c: Vec<&str> = inner.split(',').map(|s| s.trim()).collect();
                 if c.len() == 2 {
@@ -57,6 +70,19 @@ pub(crate) fn render_quadrant(lines: &[&str]) -> String {
             w / 2.0, esc(&title)
         ));
     }
+    // Where the point labels go (right of the point, or left near the
+    // right edge) — needed to keep the quadrant titles clear of them.
+    let point_boxes: Vec<(f64, f64, f64, f64, bool)> = points
+        .iter()
+        .map(|(name, x, y)| {
+            let px = pad + x.clamp(0.0, 1.0) * size;
+            let py = top + (1.0 - y.clamp(0.0, 1.0)) * size;
+            let tw = text_width(name, 11.0);
+            let left = px + 10.0 + tw > pad + size;
+            let (x0, x1) = if left { (px - 10.0 - tw, px + 6.0) } else { (px - 6.0, px + 10.0 + tw) };
+            (x0, py - 8.0, x1, py + 8.0, left)
+        })
+        .collect();
     let qcls = ["d-b4", "d-b2", "d-b3", "d-b"];
     let qpos: [(f64, f64); 4] = [(0.5, 0.0), (0.0, 0.0), (0.0, 0.5), (0.5, 0.5)];
     for i in 0..4 {
@@ -67,9 +93,18 @@ pub(crate) fn render_quadrant(lines: &[&str]) -> String {
             r##"<rect x="{x}" y="{y}" width="{}" height="{}" class="{}" fill-opacity="0.5"/>"##,
             size / 2.0, size / 2.0, qcls[i]
         ));
+        if quadrants[i].is_empty() {
+            continue;
+        }
+        // Title at the top of the quadrant, or at the bottom when a point
+        // label would cover it there.
+        let cx = x + size / 4.0;
+        let hw = text_width(&quadrants[i], 12.0) * 1.06 / 2.0 + 4.0;
+        let free = |ty: f64| point_boxes.iter().all(|b| b.2 < cx - hw || b.0 > cx + hw || b.3 < ty - 12.0 || b.1 > ty + 4.0);
+        let ty = if free(y + 20.0) || !free(y + size / 2.0 - 10.0) { y + 20.0 } else { y + size / 2.0 - 10.0 };
         svg.push_str(&format!(
             r##"<text x="{}" y="{}" text-anchor="middle" font-size="12" font-weight="700" class="d-tm">{}</text>"##,
-            x + size / 4.0, y + 20.0, esc(&quadrants[i])
+            n(cx), n(ty), esc(&quadrants[i])
         ));
     }
     svg.push_str(&format!(
@@ -100,13 +135,16 @@ pub(crate) fn render_quadrant(lines: &[&str]) -> String {
         pad - 32.0, top + size / 4.0,
         esc(&y_axis.1)
     ));
-    for (name, x, y) in &points {
+    for ((name, x, y), b) in points.iter().zip(&point_boxes) {
         let px = pad + x.clamp(0.0, 1.0) * size;
         let py = top + (1.0 - y.clamp(0.0, 1.0)) * size;
         svg.push_str(&format!(r##"<circle cx="{px}" cy="{py}" r="6" class="d-b4" stroke="var(--d-accent)"/>"##));
+        // Labels go right of the point, or left of it where they would
+        // run past the right edge of the chart.
+        let (lx, anchor) = if b.4 { (px - 10.0, "end") } else { (px + 10.0, "start") };
         svg.push_str(&format!(
-            r##"<text x="{}" y="{}" font-size="11" font-weight="500" class="d-t">{}</text>"##,
-            px + 10.0, py + 4.0, esc(name)
+            r##"<text x="{}" y="{}" font-size="11" font-weight="500" text-anchor="{anchor}" class="d-t">{}</text>"##,
+            n(lx), n(py + 4.0), esc(name)
         ));
     }
     svg.push_str("</svg>");

@@ -32,6 +32,7 @@ let graphView = {
 };
 
 let graphRafId = null;
+let graphPrevFocus = null;
 
 function graphStorageKey() {
   return 'tengwar-graph-' + (currentRepoPath || 'default');
@@ -39,7 +40,11 @@ function graphStorageKey() {
 
 async function openGraphView() {
   if (!currentRepoPath) { showToast('Open a folder first', 'error'); return; }
+  // Take focus off the editor so keys typed while the graph is open don't
+  // silently edit the document underneath.
+  graphPrevFocus = document.activeElement;
   graphPopup.classList.add('show');
+  try { graphBody.focus({ preventScroll: true }); } catch (e) {}
   await loadGraphData();
 }
 
@@ -61,10 +66,22 @@ function resetGraphInteraction() {
 }
 
 function closeGraphView() {
+  const hadFocus = graphPopup.contains(document.activeElement);
   graphPopup.classList.remove('show');
   if (graphRafId) { cancelAnimationFrame(graphRafId); graphRafId = null; }
   resetGraphInteraction();
   if (graphState.nodes.length) savePositions();
+  const prev = graphPrevFocus;
+  graphPrevFocus = null;
+  if (hadFocus && prev && prev.isConnected && prev !== document.body && typeof prev.focus === 'function') {
+    try { prev.focus({ preventScroll: true }); } catch (e) {}
+  }
+}
+
+// Drop the previous folder's graph so nothing stale is drawn behind an
+// empty or error message.
+function clearGraphState() {
+  buildGraphState({ nodes: [], edges: [] });
 }
 
 async function loadGraphData() {
@@ -74,6 +91,7 @@ async function loadGraphData() {
   try {
     const data = await invoke('build_link_graph', { root: currentRepoPath });
     if (!data.nodes.length) {
+      clearGraphState();
       graphStats.textContent = '0 nodes';
       const empty = document.createElement('div');
       empty.className = 'graph-empty';
@@ -92,6 +110,7 @@ async function loadGraphData() {
     startGraphLoop();
     renderGraph();
   } catch (e) {
+    try { clearGraphState(); } catch (err) { console.error(err); }
     graphStats.textContent = 'Error';
     const empty = document.createElement('div');
     empty.className = 'graph-empty';

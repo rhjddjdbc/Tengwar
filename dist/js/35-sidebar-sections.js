@@ -64,16 +64,8 @@
 
   // Initial value: 30-init.js may still be running its async chain
   // when this script loads, so we defer one tick. If the session
-  // restore is still going, the loadFolder wrapper below catches it.
+  // restore is still going, the loadFolder hook below catches it.
   update();
   setTimeout(update, 400);
-
-  if (typeof window.loadFolder === 'function') {
-    const orig = window.loadFolder;
-    window.loadFolder = async function () {
-      const r = await orig.apply(this, arguments);
-      update();
-      return r;
-    };
-  }
+  afterHook('loadFolder', update);
 })();

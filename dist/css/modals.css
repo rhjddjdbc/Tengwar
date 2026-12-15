@@ -217,7 +217,42 @@
 .modal .btn-cancel { background: var(--bg-3); color: var(--fg-1); border-color: var(--border-2); }
 .modal .btn-primary { background: var(--accent); color: #fff; }
 
+/* ── Git & GPG dialog ──────────────────────────────────────── */
+/* Below #modal-overlay (10060): the GPG passphrase prompt opens on top of this dialog. */
+#gg-overlay { position: fixed; inset: 0; display: none; z-index: 10055; background: rgba(0,0,0,0.6); align-items: center; justify-content: center; }
+#gg-overlay.show { display: flex; }
+.gg-modal { background: var(--bg-2); border: 1px solid var(--border-2); border-radius: var(--radius-l); padding: 20px 22px; width: 460px; max-width: 92vw; max-height: 86vh; overflow-y: auto; box-shadow: var(--shadow-l); }
+.gg-modal > h3 { font-size: 15px; font-weight: 600; margin-bottom: 14px; }
+.gg-sec { border: 1px solid var(--border-1); border-radius: var(--radius-m); padding: 12px 14px; margin-bottom: 12px; background: var(--bg-1); }
+.gg-sec-h { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--fg-2); margin-bottom: 10px; display: flex; align-items: center; gap: 8px; }
+.gg-l { display: block; font-size: 11.5px; color: var(--fg-2); margin: 8px 0 4px; }
+.gg-modal input[type=text], .gg-modal input:not([type]), .gg-modal #gg-name, .gg-modal #gg-email, .gg-modal select { width: 100%; background: var(--bg-0); color: var(--fg-0); border: 1px solid var(--border-2); border-radius: var(--radius-s); padding: 8px 11px; font-size: 13px; outline: none; }
+.gg-modal input:focus, .gg-modal select:focus { border-color: var(--accent); }
+.gg-modal select.gg-inline { width: auto; flex: 1; min-width: 0; }
+.gg-switch { display: flex; align-items: center; gap: 7px; font-size: 13px; color: var(--fg-1); margin: 6px 0; cursor: pointer; }
+.gg-switch input { accent-color: var(--accent); }
+.gg-checks { display: flex; flex-direction: column; gap: 4px; }
+.gg-check { display: flex; align-items: center; gap: 7px; font-size: 12.5px; color: var(--fg-1); cursor: pointer; }
+.gg-check input { accent-color: var(--accent); }
+.gg-row { display: flex; gap: 8px; align-items: center; margin-top: 10px; flex-wrap: wrap; }
+.gg-modal .btn-primary, .gg-modal .btn-cancel { padding: 7px 14px; border-radius: var(--radius-s); font-size: 12.5px; font-weight: 500; cursor: pointer; border: 1px solid transparent; font-family: inherit; }
+.gg-modal .btn-primary { background: var(--accent); color: #fff; }
+.gg-modal .btn-cancel { background: var(--bg-3); color: var(--fg-1); border-color: var(--border-2); }
+.gg-modal .gg-sm { padding: 6px 12px; }
+.gg-badge { font-size: 10px; font-weight: 600; text-transform: none; letter-spacing: 0; padding: 1px 7px; border-radius: 10px; background: var(--bg-3); color: var(--fg-2); border: 1px solid var(--border-2); }
+.gg-hint { font-size: 11.5px; color: var(--fg-2); margin: 8px 0 0; line-height: 1.5; }
+.gg-hint code { font-family: monospace; background: var(--bg-3); padding: 1px 5px; border-radius: 4px; }
+.gg-warn { color: #e0a84e; }
+.gg-err { color: #f87171; font-size: 13px; margin: 10px 0; }
+.gg-ok { color: #4ade80; font-weight: 600; }
+.gg-locked { color: #e0a84e; font-weight: 600; }
+.gg-users { display: flex; flex-direction: column; gap: 4px; }
+.gg-user { display: flex; justify-content: space-between; gap: 10px; font-size: 12.5px; color: var(--fg-1); padding: 4px 8px; background: var(--bg-0); border: 1px solid var(--border-1); border-radius: var(--radius-s); }
+.gg-user .gg-fpr { font-family: monospace; font-size: 11px; color: var(--fg-2); }
+.gg-modal .modal-actions { display: flex; justify-content: flex-end; margin-top: 6px; }
+
 /* ── Toast ─────────────────────────────────────────────────── */
+body.popup-open #toast:not(.error) { opacity: 0 !important; }
 #toast { position: fixed; bottom: 24px; right: 24px; padding: 10px 16px; background: var(--bg-2); color: var(--fg-0); border: 1px solid var(--border-2); border-radius: var(--radius-m); box-shadow: var(--shadow-l); font-size: 13px; font-weight: 500; opacity: 0; transform: translateY(20px); pointer-events: none; transition: all 0.25s; z-index: 20000; }
 #toast.show { opacity: 1; transform: translateY(0); }
 #toast.success { border-color: rgba(74,222,128,0.4); }
@@ -225,7 +260,8 @@
 #toast.info { border-color: rgba(124,156,255,0.4); }
 
 /* ── Link graph ────────────────────────────────────────────── */
-#graph-popup { position: fixed; inset: 0; z-index: 10030; display: none; background: rgba(0,0,0,0.75); backdrop-filter: blur(6px); align-items: center; justify-content: center; padding: 30px; }
+/* No backdrop blur here: the graph animates every frame, and a blurred backdrop is recomposited each time (3x slower without GPU compositing). */
+#graph-popup { position: fixed; inset: 0; z-index: 10030; display: none; background: rgba(0,0,0,0.8); align-items: center; justify-content: center; padding: 30px; }
 #graph-popup.show { display: flex; }
 .graph-box { width: 100%; max-width: 1400px; height: 90vh; background: var(--bg-1); border: 1px solid var(--border-2); border-radius: var(--radius-l); box-shadow: var(--shadow-l); display: flex; flex-direction: column; overflow: hidden; }
 .graph-header { display: flex; align-items: center; gap: 12px; padding: 12px 18px; border-bottom: 1px solid var(--border-1); background: var(--bg-2); }
@@ -244,7 +280,8 @@
 .graph-node circle { cursor: grab; transition: r 0.15s ease, stroke-width 0.15s ease, filter 0.2s ease; }
 .graph-node:hover circle { stroke-width: 3; filter: brightness(1.25); }
 .graph-node.selected circle { stroke-width: 4; filter: brightness(1.4) drop-shadow(0 0 8px currentColor); }
-.graph-node text { font-family: Inter, system-ui, sans-serif; font-size: 10px; pointer-events: none; fill: var(--fg-0); text-anchor: middle; transition: opacity 0.2s ease; }
+/* The graph canvas is always dark, so labels use a fixed light colour (var(--fg-0) is near-black in light themes). */
+.graph-node text { font-family: Inter, system-ui, sans-serif; font-size: 10px; pointer-events: none; fill: #d3dcea; paint-order: stroke; stroke: #070b14; stroke-width: 3px; stroke-linejoin: round; text-anchor: middle; transition: opacity 0.2s ease; }
 .graph-node.dim text { opacity: 0.15; }
 .graph-glow { animation: graph-pulse 2s ease-in-out infinite; pointer-events: none; }
 @keyframes graph-pulse {
@@ -255,8 +292,33 @@
 .graph-edge.highlight { stroke: var(--accent); stroke-width: 2.2; opacity: 1; filter: drop-shadow(0 0 4px rgba(124,156,255,0.6)); }
 .graph-edge.dim { opacity: 0.08; }
 .graph-empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--fg-2); font-size: 13px; }
+.graph-body:focus { outline: none; }
 
 /* ── Keybindings editor ────────────────────────────────────── */
+/* ── Settings popup (21-toolbar.js) ── */
+#settings-popup { position: fixed; inset: 0; z-index: 10100; display: none; background: rgba(0,0,0,0.55); align-items: center; justify-content: center; padding: 16px; }
+#settings-popup.show { display: flex; }
+.st-box { width: 560px; max-width: 100%; max-height: calc(100vh - 32px); background: var(--bg-1); color: var(--fg-0); border: 1px solid var(--border-2); border-radius: var(--radius-l); box-shadow: var(--shadow-l); display: flex; flex-direction: column; overflow: hidden; }
+.st-header { display: flex; align-items: center; gap: 12px; padding: 14px 18px; border-bottom: 1px solid var(--border-1); background: var(--bg-2); flex-shrink: 0; }
+.st-header h3 { font-size: 15px; font-weight: 600; margin: 0; }
+.st-body { overflow-y: auto; padding: 4px 18px 18px; }
+.st-section { font-size: 10px; font-weight: 700; letter-spacing: 0.8px; text-transform: uppercase; color: var(--fg-2); padding: 16px 0 6px; border-bottom: 1px solid var(--border-1); margin-bottom: 4px; }
+.st-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 8px 0; flex-wrap: wrap; }
+.st-label { font-size: 13px; color: var(--fg-0); display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.st-label span { font-size: 11.5px; color: var(--fg-2); }
+.st-seg { display: inline-flex; background: var(--bg-0); border: 1px solid var(--border-2); border-radius: var(--radius-s); padding: 2px; gap: 2px; flex-shrink: 0; }
+.st-seg button { background: transparent; color: var(--fg-1); border: none; border-radius: 4px; padding: 5px 12px; font: 500 12px Inter, system-ui, sans-serif; cursor: pointer; white-space: nowrap; }
+.st-seg button:hover { color: var(--fg-0); background: var(--bg-3); }
+.st-seg button.on { background: var(--accent); color: #fff; }
+.st-seg button:focus-visible, .st-switch:focus-visible, .st-link:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: 2px; }
+.st-switch { position: relative; width: 38px; height: 22px; border-radius: 11px; border: 1px solid var(--border-2); background: var(--bg-3); cursor: pointer; padding: 0; flex-shrink: 0; transition: background 0.15s, border-color 0.15s; }
+.st-switch span { position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: var(--fg-2); transition: transform 0.15s, background 0.15s; }
+.st-switch.on { background: var(--accent); border-color: var(--accent); }
+.st-switch.on span { transform: translateX(16px); background: #fff; }
+.st-link { display: inline-flex; align-items: center; gap: 4px; background: var(--bg-2); color: var(--fg-0); border: 1px solid var(--border-2); border-radius: var(--radius-s); padding: 5px 8px 5px 12px; font: 500 12px Inter, system-ui, sans-serif; cursor: pointer; flex-shrink: 0; }
+.st-link:hover { border-color: var(--accent); color: var(--accent); }
+.st-link svg { width: 12px; height: 12px; stroke: currentColor; fill: none; stroke-width: 2.5; }
+
 #keybindings-popup { position: fixed; inset: 0; z-index: 10100; display: none; background: rgba(0,0,0,0.7); backdrop-filter: blur(6px); align-items: center; justify-content: center; padding: 20px; }
 #keybindings-popup.show { display: flex; }
 .kb-box { width: 640px; max-width: 95vw; height: 80vh; max-height: 720px; background: var(--bg-1); border: 1px solid var(--border-2); border-radius: var(--radius-l); box-shadow: var(--shadow-l); display: flex; flex-direction: column; overflow: hidden; }

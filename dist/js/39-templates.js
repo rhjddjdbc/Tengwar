@@ -404,27 +404,18 @@ function openTemplatesSettings() {
 /* ── Hooks ─────────────────────────────────────────────────── */
 
 /**
- * Wrap `loadFolder` so opening a vault:
- *   1. ensures `<vault>/templates/` exists
- *   2. rebuilds the template cache
+ * After a vault is opened:
+ *   1. ensure `<vault>/templates/` exists
+ *   2. rebuild the template cache
  *
- * The wrapper is installed after 34/35/36/38 have wrapped
- * `loadFolder`, so its post-code runs last — the templates folder
- * is created before we scan for templates, and any subsequent
- * wrapper (if one is added later) still sees the updated
- * `allFiles`.
+ * Registered after the hooks of 34/35/36/38, so it runs last (hooks
+ * run in registration order, see 01-core.js).
  */
-(function installTemplateHooks() {
-  if (typeof window.loadFolder !== 'function') return;
-  const orig = window.loadFolder;
-  window.loadFolder = async function (dir) {
-    const r = await orig.call(this, dir);
-    if (r && currentRepoPath) {
-      await ensureVaultTemplatesDir(currentRepoPath);
-    }
-    await refreshTemplatesCache();
-    return r;
-  };
-})();
+afterHook('loadFolder', async (ok) => {
+  if (ok && currentRepoPath) {
+    await ensureVaultTemplatesDir(currentRepoPath);
+  }
+  await refreshTemplatesCache();
+});
 
 setTimeout(refreshTemplatesCache, 600);

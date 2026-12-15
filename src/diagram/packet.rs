@@ -1,74 +1,107 @@
-use super::common::{esc, err, svg_start};
+//! Packet diagram: fields drawn in rows of 32 bits like Mermaid.
+
+use super::common::{err, esc, n, svg_start, text_width, unquote};
+
+const BITS_PER_ROW: i64 = 32;
 
 pub(crate) fn render_packet(lines: &[&str]) -> String {
-    let mut fields: Vec<(i32, i32, String)> = Vec::new();
+    let mut fields: Vec<(i64, i64, String)> = Vec::new();
     let mut title = String::new();
-
+    let mut next = 0i64;
     for raw in lines {
         let line = raw.trim();
-        if line.is_empty() || line.starts_with("packet") { continue; }
-        if let Some(t) = line.strip_prefix("title ") { title = t.trim().to_string(); continue; }
-        if let Some(colon) = line.find(':') {
-            let range = line[..colon].trim();
-            let label = line[colon + 1..].trim().trim_matches('"').to_string();
-            if let Some((a, b)) = range.split_once('-') {
-                if let (Ok(a), Ok(b)) = (a.trim().parse::<i32>(), b.trim().parse::<i32>()) {
-                    fields.push((a, b, label));
-                }
+        if line.is_empty() {
+            continue;
+        }
+        if let Some(t) = line.strip_prefix("title ") {
+            title = t.trim().to_string();
+            continue;
+        }
+        let Some(colon) = line.find(':') else { continue };
+        let range = line[..colon].trim();
+        let label = unquote(&line[colon + 1..]);
+        // `0-15`, `106`, or relative `+16`.
+        let parsed = if let Some(len) = range.strip_prefix('+') {
+            len.trim().parse::<i64>().ok().filter(|l| *l > 0).map(|l| (next, next + l - 1))
+        } else if let Some((a, b)) = range.split_once('-') {
+            match (a.trim().parse::<i64>(), b.trim().parse::<i64>()) {
+                (Ok(a), Ok(b)) if b >= a => Some((a, b)),
+                _ => None,
+            }
+        } else {
+            range.parse::<i64>().ok().map(|a| (a, a))
+        };
+        if let Some((a, b)) = parsed {
+            if a >= 0 {
+                fields.push((a, b, label));
+                next = b + 1;
             }
         }
     }
-    if fields.is_empty() { return err("No fields found."); }
-
-    let max_bit = fields.iter().map(|(_, b, _)| *b).max().unwrap_or(31);
-    let total_bits = (max_bit + 1) as f64;
-    let bit_w: f64 = 24.0;
-    let field_h: f64 = 60.0;
-    let pad: f64 = 40.0;
-    let top = if title.is_empty() { pad } else { pad + 40.0 };
-
-    let w = pad * 2.0 + total_bits * bit_w;
-    let h = top + field_h + 40.0;
+    if fields.is_empty() {
+        return err("No fields found.");
+    }
+    let max_bit = fields.iter().map(|f| f.1).max().unwrap_or(31);
+    let rows = max_bit / BITS_PER_ROW + 1;
+    let bit_w: f64 = 26.0;
+    let row_h: f64 = 46.0;
+    let row_gap: f64 = 22.0;
+    let pad: f64 = 24.0;
+    let title_h = if title.is_empty() { 0.0 } else { 36.0 };
+    let top = pad + title_h + 14.0;
+    let w = pad * 2.0 + BITS_PER_ROW as f64 * bit_w;
+    let h = top + rows as f64 * (row_h + row_gap) + pad - row_gap + 6.0;
 
     let mut svg = svg_start(w, h);
     if !title.is_empty() {
         svg.push_str(&format!(
-            r##"<text x="{}" y="30" text-anchor="middle" font-size="16" font-weight="600" class="d-t">{}</text>"##,
-            w / 2.0, esc(&title)
+            r##"<text x="{}" y="{}" text-anchor="middle" font-size="16" font-weight="600" class="d-t">{}</text>"##,
+            n(w / 2.0), n(pad + 14.0), esc(&title)
         ));
     }
-
-    let ruler_y = top - 6.0;
-    for b in 0..=max_bit {
-        if b % 8 == 0 {
-            let x = pad + b as f64 * bit_w;
-            svg.push_str(&format!(
-                r##"<line x1="{x}" y1="{}" x2="{x}" y2="{}" class="d-lm d-thin"/>"##,
-                ruler_y, top + field_h + 8.0
-            ));
-            svg.push_str(&format!(
-                r##"<text x="{x}" y="{}" text-anchor="middle" font-size="10" class="d-tm">{b}</text>"##,
-                ruler_y - 4.0
-            ));
-        }
-    }
-
     for (a, b, label) in &fields {
-        let x = pad + *a as f64 * bit_w;
-        let bw = (*b - *a + 1) as f64 * bit_w;
-        svg.push_str(&format!(
-            r##"<rect x="{x}" y="{top}" width="{bw}" height="{field_h}" class="d-b" stroke-width="1"/>"##
-        ));
-        svg.push_str(&format!(
-            r##"<text x="{}" y="{}" text-anchor="middle" font-size="10.5" class="d-tm d-mono">{}–{}</text>"##,
-            x + bw / 2.0, top + 18.0, a, b
-        ));
-        svg.push_str(&format!(
-            r##"<text x="{}" y="{}" text-anchor="middle" font-size="11.5" font-weight="600" class="d-t">{}</text>"##,
-            x + bw / 2.0, top + 40.0, esc(label)
-        ));
+        // Split fields that cross a row boundary.
+        let mut s = *a;
+        while s <= *b {
+            let row = s / BITS_PER_ROW;
+            let row_end = (row + 1) * BITS_PER_ROW - 1;
+            let e = (*b).min(row_end);
+            let x = pad + (s - row * BITS_PER_ROW) as f64 * bit_w;
+            let y = top + row as f64 * (row_h + row_gap);
+            let fw = (e - s + 1) as f64 * bit_w;
+            svg.push_str(&format!(
+                r##"<rect x="{}" y="{}" width="{}" height="{}" class="d-b" style="stroke-width:1"/>"##,
+                n(x), n(y), n(fw), n(row_h)
+            ));
+            // Bit numbers at both ends of the segment.
+            svg.push_str(&format!(r##"<text x="{}" y="{}" font-size="9" class="d-tm d-mono">{}</text>"##, n(x + 2.0), n(y - 4.0), s));
+            if e != s {
+                svg.push_str(&format!(r##"<text x="{}" y="{}" text-anchor="end" font-size="9" class="d-tm d-mono">{}</text>"##, n(x + fw - 2.0), n(y - 4.0), e));
+            }
+            let size = if text_width(label, 12.0) > fw - 6.0 { 9.5 } else { 12.0 };
+            svg.push_str(&format!(
+                r##"<text x="{}" y="{}" text-anchor="middle" font-size="{}" font-weight="600" class="d-t">{}</text>"##,
+                n(x + fw / 2.0), n(y + row_h / 2.0 + 4.0), n(size), esc(label)
+            ));
+            s = e + 1;
+        }
     }
     svg.push_str("</svg>");
     svg
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn single_bits_relative_and_wrapping() {
+        let svg = render_packet(&["0-15: \"Source Port\"", "16-31: \"Destination Port\"", "32-63: \"Seq\"", "106: \"URG\"", "+1: \"ACK\""]);
+        assert!(svg.contains(">URG<") && svg.contains(">ACK<"));
+        // bit 106 sits in row 3 (0-based), column 10
+        let x = 24.0 + 10.0 * 26.0;
+        assert!(svg.contains(&format!("x=\"{}\"", x)));
+        // width fits 32 bits, not 107
+        assert!(svg.contains("width=\"880\""));
+    }
+}

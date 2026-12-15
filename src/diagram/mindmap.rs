@@ -1,196 +1,389 @@
-use std::collections::HashMap;
-use super::common::{esc, err, svg_start};
+//! Mind map renderer: the root sits in the middle, its branches are
+//! split between the right and the left side, every branch has its
+//! own colour.
+
+use super::common::{err, n, split_br, svg_start, text_lines, text_width, wrap_text};
+use super::pie::PALETTE;
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Shape {
+    Default,
+    Square,
+    Rounded,
+    Circle,
+    Bang,
+    Cloud,
+    Hexagon,
+}
+
+#[derive(Clone, Debug)]
+struct Node {
+    text: String,
+    shape: Shape,
+    children: Vec<Node>,
+}
+
+/// `id[text]`, `id(text)`, `id((text))`, `id))text((`, `id)text(`,
+/// `id{{text}}` or plain text.
+fn parse_node(raw: &str) -> (String, Shape) {
+    let s = raw.trim();
+    const DELIMS: &[(&str, &str, Shape)] = &[
+        ("((", "))", Shape::Circle),
+        ("))", "((", Shape::Bang),
+        ("{{", "}}", Shape::Hexagon),
+        ("[", "]", Shape::Square),
+        ("(", ")", Shape::Rounded),
+        (")", "(", Shape::Cloud),
+    ];
+    let id_end = s.find(|c: char| !(c.is_alphanumeric() || c == '_' || c == '-')).unwrap_or(s.len());
+    let rest = &s[id_end..];
+    for (open, close, shape) in DELIMS {
+        if rest.starts_with(open) && rest.ends_with(close) && rest.len() >= open.len() + close.len() {
+            let inner = &rest[open.len()..rest.len() - close.len()];
+            return (clean(inner), *shape);
+        }
+    }
+    (clean(s), Shape::Default)
+}
+
+fn clean(s: &str) -> String {
+    let t = s.trim().trim_matches('"');
+    let t = t.strip_prefix('`').and_then(|x| x.strip_suffix('`')).unwrap_or(t);
+    t.trim().to_string()
+}
+
+fn parse(lines: &[&str]) -> Option<Node> {
+    let mut items: Vec<(usize, String, Shape)> = Vec::new();
+    for raw in lines {
+        let t = raw.trim();
+        if t.is_empty() || t.starts_with("::icon(") || t.starts_with(":::") {
+            continue;
+        }
+        let indent = raw.chars().take_while(|c| c.is_whitespace()).count();
+        let t = match t.find(":::") {
+            Some(p) => &t[..p],
+            None => t,
+        };
+        let (text, shape) = parse_node(t);
+        items.push((indent, text, shape));
+    }
+    if items.is_empty() {
+        return None;
+    }
+    // Build the tree from indentation.
+    fn build(items: &[(usize, String, Shape)], i: &mut usize, indent: usize) -> Vec<Node> {
+        let mut out = Vec::new();
+        while *i < items.len() && items[*i].0 >= indent {
+            let (ind, text, shape) = items[*i].clone();
+            *i += 1;
+            let children = if *i < items.len() && items[*i].0 > ind { build(items, i, items[*i].0) } else { Vec::new() };
+            out.push(Node { text, shape, children });
+            if *i < items.len() && items[*i].0 < indent {
+                break;
+            }
+        }
+        out
+    }
+    let mut i = 0;
+    let first = items[0].0;
+    let mut roots = build(&items, &mut i, first);
+    while i < items.len() {
+        // Dedented garbage: attach as further roots.
+        let ind = items[i].0;
+        roots.extend(build(&items, &mut i, ind));
+    }
+    if roots.len() == 1 {
+        roots.pop()
+    } else {
+        Some(Node { text: "Mindmap".into(), shape: Shape::Circle, children: roots })
+    }
+}
+
+struct Laid {
+    text: Vec<String>,
+    shape: Shape,
+    depth: usize,
+    color: usize,
+    x: f64,
+    y: f64,
+    w: f64,
+    h: f64,
+    parent: Option<usize>,
+}
+
+fn size(text: &[String], shape: Shape, depth: usize) -> (f64, f64) {
+    let font = if depth == 0 { 16.0 } else { 13.0 };
+    let tw = text.iter().map(|l| text_width(l, font)).fold(0.0_f64, f64::max);
+    let th = text.len() as f64 * font * 1.25;
+    match shape {
+        Shape::Circle => {
+            let d = (tw + 30.0).max(th + 30.0).max(64.0);
+            (d, d)
+        }
+        Shape::Cloud | Shape::Bang => (tw + 44.0, th + 30.0),
+        Shape::Hexagon => (tw + 46.0, th + 20.0),
+        _ => (tw + 26.0, th + 16.0),
+    }
+}
 
 pub(crate) fn render_mindmap(lines: &[&str]) -> String {
-    #[derive(Clone)]
-    struct Node { name: String, shape: String, children: Vec<Node> }
+    let Some(root) = parse(lines) else { return err("No mindmap detected.") };
+    let mut laid: Vec<Laid> = Vec::new();
+    let col_gap = 46.0;
+    let row_gap = 12.0;
 
-    fn parse_shape(s: &str) -> (String, String) {
-        let s = s.trim();
-        if let (Some(i), Some(j)) = (s.find("(("), s.rfind("))")) {
-            if i < j && j > i + 2 {
-                return ("circle".into(), s[i + 2..j].trim().to_string());
-            }
+    fn flatten(nd: &Node, depth: usize, color: usize, parent: Option<usize>, out: &mut Vec<Laid>, side: &mut Vec<Vec<usize>>) -> usize {
+        let mut text = Vec::new();
+        for l in split_br(&nd.text) {
+            text.extend(wrap_text(&l, if depth == 0 { 16.0 } else { 13.0 }, 220.0));
         }
-        if let (Some(i), Some(j)) = (s.find("[["), s.rfind("]]")) {
-            if i < j && j > i + 2 {
-                return ("hexagon".into(), s[i + 2..j].trim().to_string());
-            }
-        }
-        if let (Some(i), Some(j)) = (s.find('('), s.rfind(')')) {
-            if i < j && j > i + 1 {
-                return ("round".into(), s[i + 1..j].trim().to_string());
-            }
-        }
-        if let (Some(i), Some(j)) = (s.find('['), s.rfind(']')) {
-            if i < j && j > i + 1 {
-                return ("rect".into(), s[i + 1..j].trim().to_string());
-            }
-        }
-        if s.starts_with(')') && s.ends_with('(') {
-            return ("cloud".into(), s[1..s.len() - 1].trim().to_string());
-        }
-        ("rect".into(), s.to_string())
-    }
-
-    let mut root = Node { name: "Root".into(), shape: "rect".into(), children: Vec::new() };
-    let mut stack: Vec<(usize, Vec<usize>)> = vec![(0, vec![])];
-    let mut seen_any = false;
-
-    fn insert(root: &mut Node, path: &[usize], name: String, shape: String) {
-        let mut cur = root;
-        for &i in path { cur = &mut cur.children[i]; }
-        cur.children.push(Node { name, shape, children: Vec::new() });
-    }
-    fn children_count(root: &Node, path: &[usize]) -> usize {
-        let mut cur = root;
-        for &i in path { cur = &cur.children[i]; }
-        cur.children.len()
-    }
-
-    for raw in lines {
-        if raw.trim().is_empty() || raw.trim() == "mindmap" { continue; }
-        let indent = raw.chars().take_while(|c| c.is_whitespace()).count();
-        let text = raw.trim().to_string();
-        if text.is_empty() { continue; }
-        let (shape, name) = parse_shape(&text);
-        seen_any = true;
-        while stack.len() > 1 && stack.last().unwrap().0 >= indent { stack.pop(); }
-        let parent_path = stack.last().unwrap().1.clone();
-        insert(&mut root, &parent_path, name, shape);
-        let n = children_count(&root, &parent_path);
-        let mut np = parent_path.clone(); np.push(n - 1);
-        stack.push((indent, np));
-    }
-    if !seen_any { return err("No mindmap detected."); }
-
-    let box_pad: f64 = 12.0;
-    let layer_gap: f64 = 60.0;
-
-    fn calc_width(name: &str, shape: &str) -> f64 {
-        let base = name.chars().count() as f64 * 7.5 + 30.0;
-        match shape {
-            "circle" => (name.chars().count() as f64 * 10.0 + 20.0).max(80.0),
-            "hexagon" => base.max(100.0) + 20.0,
-            "cloud" => base.max(100.0) + 10.0,
-            _ => base.max(80.0),
-        }
-    }
-    fn calc_height(shape: &str) -> f64 {
-        match shape {
-            "circle" => 60.0,
-            _ => 32.0,
-        }
-    }
-
-    let mut positions: HashMap<String, (f64, f64, f64, f64, String)> = HashMap::new();
-    let mut edges: Vec<(String, String)> = Vec::new();
-
-    fn node_key(name: &str, path: &[usize]) -> String {
-        format!("{}|{}", name, path.iter().map(|i| i.to_string()).collect::<Vec<_>>().join("."))
-    }
-    #[allow(clippy::too_many_arguments)]
-    fn assign(node: &Node, path: &mut Vec<usize>, depth: usize, y_counter: &mut f64,
-              positions: &mut HashMap<String, (f64, f64, f64, f64, String)>,
-              edges: &mut Vec<(String, String)>,
-              box_pad: f64, layer_gap: f64) {
-        let w = calc_width(&node.name, &node.shape);
-        let h_ = calc_height(&node.shape);
-        let key = node_key(&node.name, path);
-        let x = depth as f64 * (layer_gap + 140.0) + 30.0;
-        if node.children.is_empty() {
-            let y = *y_counter;
-            *y_counter += h_ + box_pad;
-            positions.insert(key, (x, y, w, h_, node.shape.clone()));
-            return;
-        }
-        for (i, ch) in node.children.iter().enumerate() {
-            path.push(i);
-            assign(ch, path, depth + 1, y_counter, positions, edges, box_pad, layer_gap);
-            let ck = node_key(&ch.name, path);
-            edges.push((key.clone(), ck));
-            path.pop();
-        }
-        let cks: Vec<String> = (0..node.children.len()).map(|i| {
-            path.push(i); let k = node_key(&node.children[i].name, path); path.pop(); k
+        let (w, h) = size(&text, nd.shape, depth);
+        let me = out.len();
+        out.push(Laid { text, shape: nd.shape, depth, color, x: 0.0, y: 0.0, w, h, parent });
+        let kids: Vec<usize> = nd.children.iter().enumerate().map(|(i, c)| {
+            let col = if depth == 0 { i } else { color };
+            flatten(c, depth + 1, col, Some(me), out, side)
         }).collect();
-        let ys: Vec<f64> = cks.iter().filter_map(|k| positions.get(k).map(|v| v.1 + v.3 / 2.0)).collect();
-        let y = if ys.is_empty() { *y_counter } else { (ys[0] + ys[ys.len() - 1]) / 2.0 - h_ / 2.0 };
-        positions.insert(key, (x, y, w, h_, node.shape.clone()));
+        while side.len() <= me {
+            side.push(Vec::new());
+        }
+        side[me] = kids;
+        me
+    }
+    let mut children: Vec<Vec<usize>> = Vec::new();
+    flatten(&root, 0, 0, None, &mut laid, &mut children);
+    while children.len() < laid.len() {
+        children.push(Vec::new());
     }
 
-    let fake = if root.children.len() == 1 {
-        root.children[0].clone()
-    } else {
-        Node { name: "Mindmap".into(), shape: "rect".into(), children: root.children.clone() }
+    // Subtree heights.
+    fn subtree_h(i: usize, laid: &[Laid], ch: &[Vec<usize>], gap: f64) -> f64 {
+        if ch[i].is_empty() {
+            return laid[i].h;
+        }
+        let kids: f64 = ch[i].iter().map(|&c| subtree_h(c, laid, ch, gap)).sum::<f64>() + gap * (ch[i].len() - 1) as f64;
+        kids.max(laid[i].h)
+    }
+    // Split root children into right / left halves by height.
+    let root_kids = children[0].clone();
+    let heights: Vec<f64> = root_kids.iter().map(|&c| subtree_h(c, &laid, &children, row_gap)).collect();
+    let total: f64 = heights.iter().sum();
+    let mut right = Vec::new();
+    let mut left = Vec::new();
+    let mut acc = 0.0;
+    for (k, &c) in root_kids.iter().enumerate() {
+        if root_kids.len() > 1 && acc + heights[k] / 2.0 > total / 2.0 {
+            left.push(c);
+        } else {
+            right.push(c);
+        }
+        acc += heights[k];
+    }
+    // Column widths per depth and side.
+    let max_depth = laid.iter().map(|l| l.depth).max().unwrap_or(0);
+    fn mark(i: usize, side: i32, ch: &[Vec<usize>], out: &mut Vec<i32>) {
+        out[i] = side;
+        for &c in &ch[i] {
+            mark(c, side, ch, out);
+        }
+    }
+    let mut sides = vec![0i32; laid.len()];
+    for &c in &right {
+        mark(c, 1, &children, &mut sides);
+    }
+    for &c in &left {
+        mark(c, -1, &children, &mut sides);
+    }
+    let mut col_w = vec![[0.0f64; 2]; max_depth + 1];
+    for (i, l) in laid.iter().enumerate() {
+        let s = if sides[i] < 0 { 0 } else { 1 };
+        col_w[l.depth][s] = col_w[l.depth][s].max(l.w);
+    }
+    // Near edge of each depth column (distance from the root centre),
+    // per side. Nodes are aligned to that edge, so short labels hug
+    // their parent instead of floating in a wide column.
+    let root_w = laid[0].w;
+    let col_edge = |depth: usize, side: i32| -> f64 {
+        let s = if side < 0 { 0 } else { 1 };
+        let mut x = root_w / 2.0;
+        for d in 1..depth {
+            x += col_gap + col_w[d][s];
+        }
+        x + col_gap
     };
-    let mut yc = 40.0;
-    let mut pv = vec![];
-    assign(&fake, &mut pv, 0, &mut yc, &mut positions, &mut edges, box_pad, layer_gap);
+    fn place(i: usize, top: f64, laid: &mut Vec<Laid>, ch: &[Vec<usize>], gap: f64, sides: &[i32], col_edge: &dyn Fn(usize, i32) -> f64) -> f64 {
+        let h = subtree_h(i, laid, ch, gap);
+        let depth = laid[i].depth;
+        let side = sides[i];
+        let w = laid[i].w;
+        let mut y = top + (h - subtree_h_kids(i, laid, ch, gap)) / 2.0;
+        let kids = ch[i].clone();
+        let mut ys = Vec::new();
+        for c in kids {
+            let ch_h = subtree_h(c, laid, ch, gap);
+            let cy = place(c, y, laid, ch, gap, sides, col_edge);
+            ys.push(cy);
+            y += ch_h + gap;
+        }
+        let cy = if ys.is_empty() { top + h / 2.0 } else { (ys[0] + ys[ys.len() - 1]) / 2.0 };
+        let edge = col_edge(depth, side);
+        laid[i].x = if side < 0 { -(edge + w / 2.0) } else { edge + w / 2.0 };
+        laid[i].y = cy;
+        cy
+    }
+    fn subtree_h_kids(i: usize, laid: &[Laid], ch: &[Vec<usize>], gap: f64) -> f64 {
+        if ch[i].is_empty() {
+            return laid[i].h;
+        }
+        ch[i].iter().map(|&c| subtree_h(c, laid, ch, gap)).sum::<f64>() + gap * (ch[i].len() - 1) as f64
+    }
+    let side_h = |list: &[usize], laid: &[Laid]| -> f64 {
+        if list.is_empty() {
+            return 0.0;
+        }
+        list.iter().map(|&c| subtree_h(c, laid, &children, row_gap)).sum::<f64>() + row_gap * (list.len() - 1) as f64
+    };
+    let hr = side_h(&right, &laid);
+    let hl = side_h(&left, &laid);
+    let total_h = hr.max(hl).max(laid[0].h);
+    let mut y = (total_h - hr) / 2.0;
+    let mut ry = Vec::new();
+    for &c in &right {
+        let hh = subtree_h(c, &laid, &children, row_gap);
+        ry.push(place(c, y, &mut laid, &children, row_gap, &sides, &col_edge));
+        y += hh + row_gap;
+    }
+    let mut y = (total_h - hl) / 2.0;
+    for &c in &left {
+        let hh = subtree_h(c, &laid, &children, row_gap);
+        place(c, y, &mut laid, &children, row_gap, &sides, &col_edge);
+        y += hh + row_gap;
+    }
+    laid[0].x = 0.0;
+    laid[0].y = total_h / 2.0;
 
-    let w = positions.values().map(|(x, _, w_, _, _)| x + w_).fold(0.0_f64, f64::max) + 40.0;
-    let h = yc + 30.0;
+    let min_x = laid.iter().map(|l| l.x - l.w / 2.0).fold(f64::INFINITY, f64::min);
+    let max_x = laid.iter().map(|l| l.x + l.w / 2.0).fold(f64::NEG_INFINITY, f64::max);
+    let min_y = laid.iter().map(|l| l.y - l.h / 2.0).fold(f64::INFINITY, f64::min);
+    let max_y = laid.iter().map(|l| l.y + l.h / 2.0).fold(f64::NEG_INFINITY, f64::max);
+    let pad = 24.0;
+    let (ox, oy) = (pad - min_x, pad - min_y);
+    let w = max_x - min_x + pad * 2.0;
+    let h = max_y - min_y + pad * 2.0;
 
     let mut svg = svg_start(w, h);
-    for (a, b) in &edges {
-        if let (Some((ax, ay, aw, ah, _)), Some((bx, by, _, bh, _))) = (positions.get(a), positions.get(b)) {
-            let x1 = ax + aw; let y1 = ay + ah / 2.0;
-            let x2 = *bx; let y2 = by + bh / 2.0;
-            let mx = (x1 + x2) / 2.0;
-            svg.push_str(&format!(
-                r##"<path d="M {x1} {y1} C {mx} {y1} {mx} {y2} {x2} {y2}" class="d-l" fill="none" opacity="0.6"/>"##
-            ));
-        }
-    }
-    for (key, (x, y, w_, h_, shape)) in &positions {
-        let name = key.split('|').next().unwrap_or("");
-        match shape.as_str() {
-            "circle" => {
-                let cx = x + w_ / 2.0;
-                let cy = y + h_ / 2.0;
-                let r = (w_ / 2.0).min(h_ / 2.0);
-                svg.push_str(&format!(
-                    r##"<circle cx="{cx}" cy="{cy}" r="{r}" class="d-b"/>"##
-                ));
-            }
-            "hexagon" => {
-                let inset = 14.0;
-                let cy1 = y;
-                let cy2 = y + h_;
-                let cy_mid = y + h_ / 2.0;
-                svg.push_str(&format!(
-                    r##"<polygon points="{},{cy_mid} {},{cy1} {},{cy1} {},{cy_mid} {},{cy2} {},{cy2}" class="d-b3"/>"##,
-                    x, x + inset, x + w_ - inset, x + w_,
-                    x + w_ - inset, x + inset
-                ));
-            }
-            "cloud" => {
-                let cx = x + w_ / 2.0;
-                let cy = y + h_ / 2.0;
-                let rx = w_ / 2.0;
-                let ry = h_ / 2.0;
-                svg.push_str(&format!(
-                    r##"<ellipse cx="{cx}" cy="{cy}" rx="{rx}" ry="{ry}" class="d-b4"/>"##
-                ));
-            }
-            "round" => {
-                svg.push_str(&format!(
-                    r##"<rect x="{x}" y="{y}" width="{w_}" height="{h_}" rx="{}" class="d-b3"/>"##,
-                    h_ / 2.0
-                ));
-            }
-            _ => {
-                svg.push_str(&format!(
-                    r##"<rect x="{x}" y="{y}" width="{w_}" height="{h_}" rx="6" class="d-b"/>"##
-                ));
-            }
-        }
+    svg.push_str(&format!(r##"<g transform="translate({},{})">"##, n(ox), n(oy)));
+    for l in laid.iter() {
+        let Some(p) = l.parent else { continue };
+        let par = &laid[p];
+        let s = if l.x < par.x { -1.0 } else { 1.0 };
+        let (x1, y1) = (par.x + s * par.w / 2.0 * if par.depth == 0 { 0.6 } else { 1.0 }, par.y);
+        let (x2, y2) = (l.x - s * l.w / 2.0, l.y);
+        let mx = (x1 + x2) / 2.0;
+        let color = PALETTE[l.color % PALETTE.len()];
+        let sw = (3.2 - l.depth as f64 * 0.6).max(1.2);
         svg.push_str(&format!(
-            r##"<text x="{}" y="{}" text-anchor="middle" font-size="12.5" font-weight="500" class="d-t">{}</text>"##,
-            x + w_ / 2.0, y + h_ / 2.0 + 4.5, esc(name)
+            r##"<path d="M{},{} C{},{} {},{} {},{}" style="fill:none;stroke:{color};stroke-width:{};stroke-opacity:0.75"/>"##,
+            n(x1), n(y1), n(mx), n(y1), n(mx), n(y2), n(x2), n(y2), n(sw)
         ));
     }
-    svg.push_str("</svg>");
+    for l in &laid {
+        let (x, y, w_, h_) = (l.x - l.w / 2.0, l.y - l.h / 2.0, l.w, l.h);
+        let color = PALETTE[l.color % PALETTE.len()];
+        let style = if l.depth == 0 {
+            "fill:var(--d-box4, #f3eaff);stroke:var(--d-accent, #5f7de0);stroke-width:2".to_string()
+        } else {
+            format!("fill:var(--d-bg, #ffffff);stroke:{color};stroke-width:1.6")
+        };
+        match l.shape {
+            Shape::Circle => svg.push_str(&format!(r##"<circle cx="{}" cy="{}" r="{}" style="{style}"/>"##, n(l.x), n(l.y), n(w_ / 2.0))),
+            Shape::Hexagon => {
+                let i = 14.0;
+                svg.push_str(&format!(
+                    r##"<polygon points="{},{} {},{} {},{} {},{} {},{} {},{}" style="{style}"/>"##,
+                    n(x), n(l.y), n(x + i), n(y), n(x + w_ - i), n(y), n(x + w_), n(l.y), n(x + w_ - i), n(y + h_), n(x + i), n(y + h_)
+                ));
+            }
+            Shape::Cloud => svg.push_str(&cloud(l.x, l.y, w_, h_, &style)),
+            Shape::Bang => svg.push_str(&bang(l.x, l.y, w_, h_, &style)),
+            Shape::Rounded => svg.push_str(&format!(
+                r##"<rect x="{}" y="{}" width="{}" height="{}" rx="{}" style="{style}"/>"##,
+                n(x), n(y), n(w_), n(h_), n(h_ / 2.0)
+            )),
+            Shape::Square => svg.push_str(&format!(r##"<rect x="{}" y="{}" width="{}" height="{}" style="{style}"/>"##, n(x), n(y), n(w_), n(h_))),
+            Shape::Default => {
+                if l.depth == 0 {
+                    svg.push_str(&format!(r##"<rect x="{}" y="{}" width="{}" height="{}" rx="10" style="{style}"/>"##, n(x), n(y), n(w_), n(h_)));
+                } else {
+                    // Default nodes: just a coloured underline, like Mermaid.
+                    svg.push_str(&format!(
+                        r##"<rect x="{}" y="{}" width="{}" height="{}" rx="6" style="fill:var(--d-bg, #ffffff);fill-opacity:0.6;stroke:none"/>"##,
+                        n(x), n(y), n(w_), n(h_)
+                    ));
+                    svg.push_str(&format!(
+                        r##"<line x1="{}" y1="{}" x2="{}" y2="{}" style="stroke:{color};stroke-width:2.2;stroke-linecap:round"/>"##,
+                        n(x + 2.0), n(y + h_), n(x + w_ - 2.0), n(y + h_)
+                    ));
+                }
+            }
+        }
+        let font = if l.depth == 0 { 16.0 } else { 13.0 };
+        let weight = if l.depth <= 1 { "600" } else { "500" };
+        svg.push_str(&text_lines(l.x, l.y, &l.text, font, &format!(r##"text-anchor="middle" font-weight="{weight}" class="d-t""##)));
+    }
+    let _ = ry;
+    svg.push_str("</g></svg>");
     svg
 }
 
+fn cloud(cx: f64, cy: f64, w: f64, h: f64, style: &str) -> String {
+    let (rx, ry) = (w / 2.0, h / 2.0);
+    let bumps = 8;
+    let mut d = String::new();
+    for i in 0..=bumps {
+        let a = i as f64 / bumps as f64 * std::f64::consts::TAU;
+        let (x, y) = (cx + rx * a.cos(), cy + ry * a.sin());
+        if i == 0 {
+            d.push_str(&format!("M{},{}", n(x), n(y)));
+        } else {
+            let am = (i as f64 - 0.5) / bumps as f64 * std::f64::consts::TAU;
+            let (qx, qy) = (cx + rx * 1.28 * am.cos(), cy + ry * 1.32 * am.sin());
+            d.push_str(&format!(" Q{},{} {},{}", n(qx), n(qy), n(x), n(y)));
+        }
+    }
+    format!(r##"<path d="{d} Z" style="{style}"/>"##)
+}
+
+fn bang(cx: f64, cy: f64, w: f64, h: f64, style: &str) -> String {
+    let (rx, ry) = (w / 2.0, h / 2.0);
+    let spikes = 12;
+    let mut pts = Vec::new();
+    for i in 0..spikes * 2 {
+        let a = i as f64 / (spikes * 2) as f64 * std::f64::consts::TAU;
+        let r = if i % 2 == 0 { 1.12 } else { 0.86 };
+        pts.push(format!("{},{}", n(cx + rx * r * a.cos()), n(cy + ry * r * a.sin())));
+    }
+    format!(r##"<polygon points="{}" style="{style}"/>"##, pts.join(" "))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shapes_and_icons() {
+        let root = parse(&["root((mindmap))", "  Tools", "    id)I am a cloud(", "    id2{{hexagon}}", "    ::icon(fa fa-book)", "    a))bang((", "    b[square]"]).unwrap();
+        assert_eq!(root.text, "mindmap");
+        assert_eq!(root.shape, Shape::Circle);
+        let tools = &root.children[0];
+        let shapes: Vec<Shape> = tools.children.iter().map(|c| c.shape).collect();
+        assert_eq!(shapes, vec![Shape::Cloud, Shape::Hexagon, Shape::Bang, Shape::Square]);
+        assert_eq!(tools.children[0].text, "I am a cloud");
+    }
+
+    #[test]
+    fn labels_with_pipes_survive() {
+        let svg = render_mindmap(&["root", "  a | b"]);
+        assert!(svg.contains("a | b"));
+    }
+}

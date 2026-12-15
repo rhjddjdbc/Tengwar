@@ -288,24 +288,8 @@ function scheduleFmRender() {
   });
 }
 
-(function installFmHooks() {
-  if (typeof window.switchToTab === 'function') {
-    const orig = window.switchToTab;
-    window.switchToTab = async function (id) {
-      const r = await orig.call(this, id);
-      scheduleFmRender();
-      return r;
-    };
-  }
-  if (typeof window.loadFolder === 'function') {
-    const orig = window.loadFolder;
-    window.loadFolder = async function () {
-      const r = await orig.apply(this, arguments);
-      scheduleFmRender();
-      return r;
-    };
-  }
-})();
+afterHook('switchToTab', () => { scheduleFmRender(); });
+afterHook('loadFolder', () => { scheduleFmRender(); });
 
 let _fmInputTimer = null;
 editorTA.addEventListener('input', () => {

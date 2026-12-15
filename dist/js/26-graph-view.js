@@ -5,7 +5,7 @@ function renderGraph() {
   const W = graphState.width;
   const H = graphState.height;
   const NS = 'http://www.w3.org/2000/svg';
-  const palette = ['#7c9cff', '#fbbf24', '#34d399', '#f87171', '#a78bfa', '#22d3ee', '#fb923c', '#4ade80'];
+  const palette = ['#7c9cff', '#fbbf24', '#34d399', '#f87171', '#a78bfa', '#22d3ee', '#fb923c', '#f472b6'];
   const showLabels = graphLabelsCheckbox.checked;
 
   graphSvg.setAttribute('viewBox', `0 0 ${W} ${H}`);
@@ -321,3 +321,9 @@ document.getElementById('graph-refresh').addEventListener('click', async () => {
   await loadGraphData();
 });
 graphPopup.addEventListener('mousedown', (e) => { if (e.target === graphPopup) closeGraphView(); });
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape' || e.defaultPrevented || !graphPopup.classList.contains('show')) return;
+  if (typeof isAnyModalOpen === 'function' && isAnyModalOpen()) return;
+  e.preventDefault();
+  closeGraphView();
+});
